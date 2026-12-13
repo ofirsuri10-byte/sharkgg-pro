@@ -1,0 +1,14 @@
+{
+  "name": "sharkgg-pro",
+  "private": true,
+  "scripts": {
+    "postinstall": "npm --prefix server install --include=dev && npm --prefix web install --include=dev",
+    "build": "npm --prefix server run prisma:generate && npm --prefix web run build && npm --prefix server run build",
+    "start": "npm --prefix server run prisma:deploy && node server/dist/boot.js",
+    "test": "npm --prefix server test",
+    "typecheck": "npm --prefix server run typecheck && npm --prefix web run typecheck"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

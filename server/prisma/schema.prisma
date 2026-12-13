@@ -1,0 +1,826 @@
+// Shark Poker — core schema for the Club & Agent hierarchy.
+//
+// Hierarchy:
+//   User        — a login. Registers with email + phone; `nickname` is the
+//                 public handle shown at the tables. Global role ADMIN | PLAYER.
+//   Club        — owned by one User; has a 6-digit public `displayId`.
+//   ClubMember  — a User's membership in a Club: per-club role + chip bankroll.
+//   Table       — a running game inside a Club.
+//   Ledger      — append-only chip/rake rows for the Monday settlement.
+//   DepositRequest — a player's chip top-up, approved by an agent/owner.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------- Enums ----------
+
+enum UserRole {
+  ADMIN
+  PLAYER
+}
+
+// Per-club role, listed high → low authority. `orderBy: { role: 'asc' }` sorts
+// members by seniority. OWNER is assigned only at club creation / ownership
+// transfer; the other four are managed via the role-management endpoint.
+enum ClubRole {
+  OWNER
+  MASTER
+  SUPER_AGENT
+  AGENT
+  PLAYER
+}
+
+enum GameType {
+  NLH
+  PLO4
+  PLO5
+  PLO6
+}
+
+enum TableStatus {
+  // A table that exists and is open for players but has no hand dealt yet.
+  WAITING
+  // A hand is currently in progress.
+  RUNNING
+  // Legacy: kept for pre-Sprint-8 rows / the Genesis seed. Treated as joinable.
+  ACTIVE
+  // Owner has taken the table offline — not joinable.
+  PAUSED
+}
+
+enum DepositStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+// A player's application to join a club (Sprint 9 member-management flow).
+enum MembershipRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+// A club's subscription standing (Sprint 17 club levels). No payment provider
+// is wired up yet — `PAST_DUE` / `CANCELED` are set by whatever billing job
+// later owns renewals; today every club is created and kept `ACTIVE`.
+enum ClubSubscriptionStatus {
+  ACTIVE
+  PAST_DUE
+  CANCELED
+}
+
+// Every chip movement recorded in the TransactionLedger.
+//   AGENT_DEPOSIT        agent/owner loads chips onto a player   (amount > 0)
+//   AGENT_WITHDRAWAL     agent/owner deducts chips from a player (amount < 0)
+//   BUY_IN               chips leave the balance onto a table    (amount < 0)
+//   CASH_OUT             chips return from a table               (amount > 0)
+//   ADJUSTMENT           manual correction by an operator        (either sign)
+//   COUNTER_MINT         OWNER counter mints Red Chips (infinite) into a player (amount > 0)
+//   COUNTER_WITHDRAWAL   OWNER counter removes Red Chips from a player           (amount < 0)
+//   AGENT_COMMISSION     rake-share auto-paid to an agent-tier referrer        (amount > 0)
+//   TRANSFER             Cashier peer-to-peer move between an agent and a
+//                        player in their downline — two linked rows per
+//                        transfer (one negative, one positive; same amount).
+//                        Also the agent's own debit when an agent pays a
+//                        player from their wallet (manual load or an approved
+//                        deposit request) — the player's side of those is an
+//                        AGENT_DEPOSIT row. Only the OWNER mints chips.
+enum TransactionType {
+  AGENT_DEPOSIT
+  AGENT_WITHDRAWAL
+  BUY_IN
+  CASH_OUT
+  ADJUSTMENT
+  COUNTER_MINT
+  COUNTER_WITHDRAWAL
+  /// Real-time rake-share payout to an agent-tier ancestor in the referral
+  /// tree (Sprint 14). Always positive; `actorId` is null (a system move).
+  AGENT_COMMISSION
+  /// Cashier transfer (Sprint 16) between an agent and a player in their
+  /// downline. Zero-sum: always written as a linked debit + credit pair.
+  TRANSFER
+  /// Sprint 24: rebuy / top-up of a seated stack between hands (manual,
+  /// queued-at-hand-end, or auto-rebuy). Always negative — chips leave the
+  /// club balance onto the table, exactly like `BUY_IN`.
+  REBUY
+}
+
+// State of an agent's weekly (Monday) revenue-share payout.
+enum AgentSettlementStatus {
+  PENDING
+  PAID
+}
+
+// Shark Guard — anti-bot / anti-collusion.
+enum SecurityAlertType {
+  ROBOTIC_TIMING
+  SOFT_PLAY
+  IP_MATCH
+  GTO_PATTERN
+}
+
+enum AlertSeverity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+// Per-user paid features (store subscriptions), checked server-side by
+// `EntitlementService`. Deliberately separate from club levels / club billing.
+//   PLAYER_STATS   ClubGG-style opponent stats (HUD) — monthly store sub
+enum EntitlementFeature {
+  PLAYER_STATS
+}
+
+// ---------- Models ----------
+
+model User {
+  id              String   @id @default(cuid())
+  email           String   @unique
+  phoneNumber     String   @unique
+  /// Public handle shown at the tables (keeps real identity private).
+  nickname        String
+  /// Public URL of the user's avatar (same storage backend as club logos). Null until set.
+  avatarUri       String?
+  /// Id of a client-bundled preset avatar, mutually exclusive with `avatarUri`
+  /// (picking a preset clears the uploaded image and vice versa). Null until set.
+  avatarDefaultId String?
+  passwordHash    String
+  role            UserRole @default(PLAYER)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  // Clubs this user owns (Club.ownerId -> User.id).
+  ownedClubs Club[] @relation("ClubOwner")
+
+  // This user's own memberships across clubs (ClubMember.userId -> User.id).
+  memberships ClubMember[] @relation("MemberUser")
+
+  // Memberships where this user is the referring agent
+  // (ClubMember.referredByAgentId -> User.id). The agent -> player edge.
+  referredMembers ClubMember[] @relation("MemberReferringAgent")
+
+  // Settlement rows belonging to this user.
+  ledgerEntries Ledger[]
+
+  // Shark Guard: per-club risk profile for this user.
+  securityProfiles      SecurityProfile[]
+  // Shark Guard: alerts raised *about* this user.
+  securityAlerts        SecurityAlert[]   @relation("AlertTarget")
+  // Shark Guard: alerts where this user is the other party (e.g. collusion).
+  relatedSecurityAlerts SecurityAlert[]   @relation("AlertRelatedParty")
+
+  // Deposit requests this user (as an agent/owner) approved or rejected.
+  resolvedDeposits DepositRequest[] @relation("DepositResolver")
+
+  // Sprint 9 — member management & economy.
+  membershipRequests         MembershipRequest[] @relation("MembershipRequestUser")
+  resolvedMembershipRequests MembershipRequest[] @relation("MembershipRequestResolver")
+  // TransactionLedger rows about this user's balance.
+  transactions               TransactionLedger[] @relation("TxLedgerUser")
+  // TransactionLedger rows this user performed as the operating agent/owner.
+  actedTransactions          TransactionLedger[] @relation("TxLedgerActor")
+
+  // Sprint 12 — agent economy & referral tree.
+  // Membership requests that named this user as the referring agent.
+  referredMembershipRequests MembershipRequest[] @relation("MembershipRequestReferrer")
+  // Weekly settlements calculated for this user as an agent.
+  agentSettlements           AgentSettlement[]   @relation("AgentSettlementAgent")
+  // Settlement rows this user recorded (as an owner/operator).
+  createdAgentSettlements    AgentSettlement[]   @relation("AgentSettlementCreator")
+
+  // Sprint 21 — paid feature entitlements (PLAYER_STATS, …).
+  entitlements UserEntitlement[]
+}
+
+model Club {
+  id                  String   @id @default(cuid())
+  /// 6-digit public code players type to find + join the club.
+  displayId           String   @unique
+  name                String
+  /// Public URL of the club logo (S3 / Cloudinary / local stub). Null until set.
+  logoUri             String?
+  /// Club-wide Bad Beat Jackpot pool, in integer **cents** (Sprint 22). Grows
+  /// as bad-beat-enabled tables contribute; paid out on a qualifying bad beat.
+  /// Never negative.
+  badBeatJackpotCents BigInt   @default(0)
+  ownerId             String
+  createdAt           DateTime @default(now())
+
+  // ---------- Sprint 17: subscription level ----------
+  /// 1–7, FK to ClubLevelConfig.level. Caps member count and (once billing is
+  /// wired up) the club's monthly price. Changed only via the level-management
+  /// endpoint (OWNER / platform ADMIN) — never edit member count logic against
+  /// a hardcoded number, always resolve the cap through `levelConfig`.
+  level              Int                    @default(1)
+  subscriptionStatus ClubSubscriptionStatus @default(ACTIVE)
+  /// Start of the club's current billing period.
+  currentPeriodStart DateTime               @default(now())
+  /// End of the current billing period / next renewal date. Null until a
+  /// billing job first sets it.
+  currentPeriodEnd   DateTime?
+  /// Set when the subscription is canceled; null while ACTIVE/PAST_DUE.
+  canceledAt         DateTime?
+
+  // ---------- Sprint 20: membership settings ----------
+  /// When true, a `MembershipRequest` is approved the instant it is filed
+  /// (same path as a manual approve, `resolvedByUserId` null) instead of
+  /// waiting in the owner's queue. Falls back to PENDING if the club is at its
+  /// level's member cap. Toggled by OWNER / platform ADMIN only.
+  autoAcceptMembers Boolean @default(false)
+
+  /// Lobby notice (ClubGG). Plain text, may be Hebrew. Empty until set.
+  /// Edited by the club OWNER / MASTER. Not a chip balance.
+  notice String @default("")
+
+  // ---------- Sprint 21: soft delete ----------
+  /// Soft-delete marker, reserved for the future OWNER-only, multi-approval
+  /// club-deletion flow. **Nothing sets it yet** — there is deliberately no
+  /// delete-club endpoint. Read paths already treat a set `deletedAt` as gone
+  /// (`assertClubExists` and every direct club lookup filter `deletedAt: null`).
+  /// A hard delete is never an option once chips have moved: `Ledger` /
+  /// `TransactionLedger` are append-only and FK-`Restrict` to the club.
+  deletedAt DateTime?
+
+  owner       User            @relation("ClubOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  levelConfig ClubLevelConfig @relation(fields: [level], references: [level])
+
+  members            ClubMember[]
+  tables             Table[]
+  hands              Hand[]
+  ledgerEntries      Ledger[]
+  membershipRequests MembershipRequest[]
+  transactions       TransactionLedger[]
+  agentSettlements   AgentSettlement[]
+
+  // Shark Guard
+  securityProfiles SecurityProfile[]
+  securityAlerts   SecurityAlert[]
+
+  @@index([ownerId])
+  @@index([level])
+}
+
+/// Reference data for the 7 club subscription levels — deliberately a table,
+/// not a hardcoded map: the **only** definition of tier caps/pricing (Sprint
+/// 22 reconciled it to the product catalog: Level 1 = 25 members). Served to
+/// clients by `GET /api/clubs/levels`; retuned by migration / SQL, no code
+/// change needed.
+model ClubLevelConfig {
+  /// 1–7.
+  level             Int      @id
+  name              String
+  /// Hard cap on ClubMember rows for a club at this level. Enforced on join /
+  /// membership-approval.
+  maxMembers        Int
+  /// Monthly subscription price, in integer cents. 0 for the free tier.
+  monthlyPriceCents Int      @default(0)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  clubs Club[]
+
+  @@map("club_level_configs")
+}
+
+model ClubMember {
+  id           String   @id @default(cuid())
+  clubId       String
+  userId       String
+  role         ClubRole @default(PLAYER)
+  /// This player's Red Chips bankroll in this club (the real, tracked
+  /// currency), in integer **cents** (Sprint 22: 714.11 chips = 71411). Never
+  /// negative (DB CHECK). Convert only via `poker/money.ts`.
+  chipsCents   BigInt   @default(0)
+  /// ClubGG Blue `C` Credit, in integer cents. This is NOT playable chips and
+  /// is never spent by the cashier, counter, buy-in, or rake paths.
+  /// `creditUnlimited` (Owner / Manager) ignores this number. Agents spend it
+  /// only through `CreditService`. Never negative (DB CHECK).
+  creditCents      BigInt  @default(0)
+  /// Owner and Manager (MASTER): credit displays as Unlimited and is not debited.
+  creditUnlimited  Boolean @default(false)
+  /// This member's automatic revenue-share cut, as an agent, 0–100 (%).
+  revenueShare Int      @default(0)
+  joinedAt     DateTime @default(now())
+
+  // The agent (a User, expected to be an AGENT member of the same club) who
+  // brought this player in. Null for owners / directly-added members.
+  referredByAgentId String?
+  // Sprint 12 referral tree: the ClubMember row directly above this one in the
+  // agent downline. Null for the club owner / directly-added members.
+  referrerId        String?
+
+  club            Club  @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  user            User  @relation("MemberUser", fields: [userId], references: [id], onDelete: Cascade)
+  referredByAgent User? @relation("MemberReferringAgent", fields: [referredByAgentId], references: [id], onDelete: SetNull)
+
+  // Self-relation: the downline tree.
+  referrer ClubMember?  @relation("MemberReferralTree", fields: [referrerId], references: [id], onDelete: SetNull)
+  downline ClubMember[] @relation("MemberReferralTree")
+
+  depositRequests DepositRequest[]
+
+  // One membership row per (club, user).
+  @@unique([clubId, userId])
+  @@index([clubId])
+  @@index([userId])
+  @@index([referredByAgentId])
+  @@index([clubId, referredByAgentId])
+  // Downline lookups: "everyone this member referred, in this club".
+  @@index([clubId, referrerId])
+  @@index([referrerId])
+}
+
+model Table {
+  id         String   @id @default(cuid())
+  clubId     String
+  gameType   GameType
+  smallBlind Int
+  bigBlind   Int
+  /// Seat count. New tables: 6/9 (PLO6: 5 only), never heads-up — enforced in
+  /// TableService. The DB CHECK is a looser 2..9 so legacy 2-max rows survive.
+  maxPlayers Int
+  /// Minimum chips a player must bring to sit down.
+  buyInMin   Int
+  /// Maximum chips a player may bring to sit down.
+  buyInMax   Int
+  /// Seconds a player has to act before auto-fold/auto-check.
+  actionTime Int
+
+  // ---- Advanced configuration (Sprint 10, "commercial standard") ----
+  /// Rake taken from each pot, as a whole-number percentage (0–100).
+  fee            Int     @default(0)
+  /// Maximum rake per hand, in chips. 0 = uncapped.
+  feeCap         Int     @default(0)
+  /// Players get a replenishing time bank on top of `actionTime`.
+  timeBank       Boolean @default(false)
+  /// This table contributes to / can win the club Bad Beat Jackpot.
+  isBadBeat      Boolean @default(false)
+  /// Straddling is allowed.
+  straddle       Boolean @default(false)
+  /// Periodic bomb pots (all players ante, deal straight to the flop).
+  bombPot        Boolean @default(false)
+  /// All-in hands may be run multiple times by mutual agreement.
+  runItMultiTime Boolean @default(false)
+  /// All-in insurance is offered.
+  insurance      Boolean @default(false)
+
+  /// Pin to the top of the club lobby. Does not affect the engine.
+  pinned Boolean @default(false)
+  /// Mandatory VPIP percent shown on the lobby card. Null = no requirement.
+  minVpip Int?
+  /// ClubGG filter tag: "" | AOF | SHORT | SNG | MTT. The dealt game is `gameType`.
+  variant String @default("")
+  /// Optional lobby countdown. Null cash games show "Unlimited".
+  sessionEndsAt DateTime?
+
+  status    TableStatus @default(WAITING)
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+  /// Soft delete (Sprint 19): set when the owner removes the table. The row is
+  /// kept so `Ledger.tableId` rake history and per-table analytics survive;
+  /// deleted tables are hidden from listings and can never go live again.
+  deletedAt DateTime?
+
+  club Club @relation(fields: [clubId], references: [id], onDelete: Cascade)
+
+  ledgerEntries Ledger[]
+  hands         Hand[]
+
+  @@index([clubId])
+  @@index([clubId, status])
+  @@map("poker_tables")
+}
+
+model Ledger {
+  id      String  @id @default(cuid())
+  userId  String
+  clubId  String
+  /// The table this row's rake was generated at, if known. Nullable: rows
+  /// recorded before Sprint 16 added table attribution have no `tableId` and
+  /// are excluded from any per-table breakdown (still counted in club/agent
+  /// totals, which sum across all rows regardless of `tableId`).
+  tableId String?
+  /// The hand (per-table number) whose rake this row records — lets a retried
+  /// write detect it already landed. Null on rows older than Sprint 26.
+  handNumber Int?
+
+  // Net won (+) or lost (-) for this row, in integer cents.
+  balanceChangeCents BigInt
+  // Rake this row contributed, in integer cents (always >= 0).
+  rakeGeneratedCents BigInt @default(0)
+
+  timestamp DateTime @default(now())
+
+  user  User   @relation(fields: [userId], references: [id], onDelete: Restrict)
+  club  Club   @relation(fields: [clubId], references: [id], onDelete: Restrict)
+  table Table? @relation(fields: [tableId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([clubId])
+  @@index([timestamp])
+  // Primary access path for the Monday settlement: one club, one date range.
+  @@index([clubId, timestamp])
+  @@index([clubId, userId, timestamp])
+  // Per-table breakdown: one club, grouped by table, one date range.
+  @@index([clubId, tableId, timestamp])
+}
+
+// ---------- Bankroll ----------
+
+model DepositRequest {
+  id               String        @id @default(cuid())
+  memberId         String
+  /// Requested amount, in integer cents.
+  amountCents      BigInt
+  status           DepositStatus @default(PENDING)
+  createdAt        DateTime      @default(now())
+  resolvedAt       DateTime?
+  resolvedByUserId String?
+
+  member     ClubMember @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  resolvedBy User?      @relation("DepositResolver", fields: [resolvedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([memberId])
+  @@index([status])
+  // Agent view: a member's pending requests, oldest first.
+  @@index([memberId, status])
+}
+
+// ---------- Member management (Sprint 9) ----------
+
+// A player's application to join a club. One row per (club, user); re-applying
+// after a rejection reuses the row (status flips back to PENDING).
+model MembershipRequest {
+  id               String                  @id @default(cuid())
+  clubId           String
+  userId           String
+  status           MembershipRequestStatus @default(PENDING)
+  /// Optional note from the applicant.
+  message          String?
+  /// Optional: the referring agent's *user id*, supplied as `referrerCode` on
+  /// apply. On approval the new member is wired into this agent's downline.
+  referrerUserId   String?
+  createdAt        DateTime                @default(now())
+  resolvedAt       DateTime?
+  resolvedByUserId String?
+
+  club       Club  @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  user       User  @relation("MembershipRequestUser", fields: [userId], references: [id], onDelete: Cascade)
+  resolvedBy User? @relation("MembershipRequestResolver", fields: [resolvedByUserId], references: [id], onDelete: SetNull)
+  referrer   User? @relation("MembershipRequestReferrer", fields: [referrerUserId], references: [id], onDelete: SetNull)
+
+  @@unique([clubId, userId])
+  // Owner dashboard: a club's pending applications, oldest first.
+  @@index([clubId, status])
+  @@index([userId])
+  @@index([referrerUserId])
+}
+
+// ---------- Economy (Sprint 9) ----------
+
+// Append-only record of every chip movement in a club. `amountCents` is the
+// signed delta applied to `ClubMember.chipsCents` (negative = chips left the
+// balance).
+// Rows are never updated or deleted — corrections are new ADJUSTMENT rows.
+model TransactionLedger {
+  id          String          @id @default(cuid())
+  userId      String
+  clubId      String
+  /// Signed delta applied to `ClubMember.chipsCents`, in integer cents (may be
+  /// negative, never zero).
+  amountCents BigInt
+  type        TransactionType
+  /// Free-form context: table id, deposit-request id, operator note, …
+  memo        String?
+  /// The agent/owner who performed the movement. Null for system moves.
+  actorId     String?
+  createdAt   DateTime        @default(now())
+
+  user  User  @relation("TxLedgerUser", fields: [userId], references: [id], onDelete: Restrict)
+  club  Club  @relation(fields: [clubId], references: [id], onDelete: Restrict)
+  actor User? @relation("TxLedgerActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  // Primary read path: one club's history, newest first.
+  @@index([clubId, createdAt])
+  // A single player's statement within a club.
+  @@index([clubId, userId, createdAt])
+  // Filter a club's history by movement type.
+  @@index([clubId, type, createdAt])
+}
+
+// A recorded run of an agent's automated revenue-share settlement (the Monday
+// payout). `netProfitCents = floor(downlineRakeCents * revenueShare / 100)`. The GET
+// settlement endpoint only *computes* these numbers; a row is written when a
+// payout is actually recorded via the POST endpoint.
+model AgentSettlement {
+  id                String                @id @default(cuid())
+  clubId            String
+  /// The agent (User) this payout is for.
+  agentUserId       String
+  /// Inclusive period the downline rake was summed over. Null = all-time.
+  periodStart       DateTime?
+  periodEnd         DateTime?
+  /// Total rake generated by the agent's entire downline in the period, cents.
+  downlineRakeCents BigInt                @default(0)
+  /// Snapshot of the agent's `revenueShare` (%) at settlement time.
+  revenueShare      Int
+  /// floor(downlineRakeCents * revenueShare / 100), cents.
+  netProfitCents    BigInt                @default(0)
+  status            AgentSettlementStatus @default(PENDING)
+  /// The owner/operator who recorded this settlement.
+  createdByUserId   String?
+  createdAt         DateTime              @default(now())
+  paidAt            DateTime?
+
+  club      Club  @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  agent     User  @relation("AgentSettlementAgent", fields: [agentUserId], references: [id], onDelete: Cascade)
+  createdBy User? @relation("AgentSettlementCreator", fields: [createdByUserId], references: [id], onDelete: SetNull)
+
+  @@index([clubId, agentUserId, createdAt])
+  @@index([clubId, status])
+}
+
+// ---------- Shark Guard (security) ----------
+
+// One row per (user, club): the running risk assessment for that player in that
+// club. `riskScore` is clamped to 0..100 in the service layer (Postgres has no
+// native range check).
+model SecurityProfile {
+  id          String  @id @default(cuid())
+  userId      String
+  clubId      String
+  riskScore   Int     @default(0)
+  isBanned    Boolean @default(false)
+  lastKnownIp String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  club Club @relation(fields: [clubId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, clubId])
+  @@index([clubId])
+  // Dashboard query: high-risk players in a club, worst first.
+  @@index([clubId, riskScore])
+}
+
+// A single flagged event. `relatedUserId` is set only for two-party alerts such
+// as IP_MATCH / SOFT_PLAY (the suspected collusion partner).
+model SecurityAlert {
+  id            String            @id @default(cuid())
+  clubId        String
+  targetUserId  String
+  relatedUserId String?
+  alertType     SecurityAlertType
+  severity      AlertSeverity
+  description   String
+  isResolved    Boolean           @default(false)
+  timestamp     DateTime          @default(now())
+
+  club        Club  @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  targetUser  User  @relation("AlertTarget", fields: [targetUserId], references: [id], onDelete: Cascade)
+  relatedUser User? @relation("AlertRelatedParty", fields: [relatedUserId], references: [id], onDelete: SetNull)
+
+  @@index([targetUserId])
+  @@index([relatedUserId])
+  // Dashboard query: a club's open alerts, most severe / most recent first.
+  @@index([clubId, isResolved, timestamp])
+  @@index([clubId, severity])
+}
+
+// ---------- Entitlements (per-user paid features) ----------
+
+// One row per (user, feature): the user's current grant. No store receipt
+// verification exists yet — rows are granted by hand (Prisma Studio / SQL)
+// with `source = "MANUAL"`; a future App Store / Play verifier upserts the
+// same row with its own `source` and a renewal-driven `expiresAt`. Revoking
+// = setting `expiresAt` in the past (keep the row as the audit trail).
+model UserEntitlement {
+  id        String             @id @default(cuid())
+  userId    String
+  feature   EntitlementFeature
+  /// Who/what granted it: "MANUAL" today; later e.g. "APP_STORE" / "PLAY".
+  source    String             @default("MANUAL")
+  /// Null = no expiry. Active iff null or in the future.
+  expiresAt DateTime?
+  /// Free-form operator note (why it was granted, ticket id, …).
+  note      String?
+  createdAt DateTime           @default(now())
+  updatedAt DateTime           @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, feature])
+}
+
+// ---------- Hand history (Sprint 24) ----------
+//
+// One `Hand` per dealt hand, written once — in a single transaction, with all
+// its players / actions / pots — when the hand ends (`HandHistoryService`).
+// Rows are never updated. The only deletion is the retention sweep
+// (`HAND_RETENTION_DAYS`, default 90), which never touches either ledger.
+// Money is integer cents like everywhere else. Player `userId`s are plain
+// strings, **not** FKs: God Mode bots (`mock-*`) have no `User` row but are
+// recorded too.
+
+enum HandStreet {
+  PREFLOP
+  FLOP
+  TURN
+  RIVER
+  SHOWDOWN
+}
+
+enum HandActionType {
+  POST_SB
+  POST_BB
+  POST_STRADDLE
+  FOLD
+  CHECK
+  CALL
+  BET
+  RAISE
+  /// Any action that put the player's last chip in (call, bet or raise).
+  ALL_IN
+}
+
+model Hand {
+  id              String   @id @default(cuid())
+  tableId         String
+  clubId          String
+  /// 1, 2, 3… per table — continues across restarts (seeded from the max on load).
+  handNumber      Int
+  gameType        GameType
+  /// Display snapshot at the time of the hand, e.g. "NLH 1/2" (tables have no name).
+  tableName       String
+  smallBlindCents BigInt
+  bigBlindCents   BigInt
+  dealerSeat      Int
+  /// Every community card dealt, in order ("As", "Td", …). Empty on a preflop fold win.
+  board           String[]
+  /// Σ pot amounts before rake (any uncalled bet already returned).
+  potCents        BigInt
+  rakeCents       BigInt
+  startedAt       DateTime
+  endedAt         DateTime
+  createdAt       DateTime @default(now())
+
+  table Table @relation(fields: [tableId], references: [id], onDelete: Cascade)
+  club  Club  @relation(fields: [clubId], references: [id], onDelete: Cascade)
+
+  players HandPlayer[]
+  actions HandAction[]
+  pots    HandPot[]
+
+  @@unique([tableId, handNumber])
+  // Per-table history, newest first (cursor = id tiebreak).
+  @@index([tableId, endedAt, id])
+  @@index([clubId, endedAt])
+  // Retention sweep.
+  @@index([endedAt])
+  @@map("hands")
+}
+
+model HandPlayer {
+  id              String   @id @default(cuid())
+  handId          String
+  /// User id, or a `mock-*` bot id (no FK — see the section comment).
+  userId          String
+  nickname        String
+  isMock          Boolean  @default(false)
+  seatIndex       Int
+  startStackCents BigInt
+  /// Stack when the hand ended (or when they stood up mid-hand), before any
+  /// queued rebuy was applied.
+  endStackCents   BigInt
+  /// `endStackCents - startStackCents` (after rake).
+  netCents        BigInt
+  /// Gross (pre-rake) amount won across every pot; 0 if they won nothing.
+  wonCents        BigInt   @default(0)
+  /// All of this player's hole cards. Only ever served to the player, or to
+  /// others when `showedDown` (see `routes/hands.ts`).
+  holeCards       String[]
+  /// Still live at a contested showdown — cards were shown face up.
+  showedDown      Boolean  @default(false)
+
+  // Per-hand stat flags, derived once at write time (`computeHandStatFlags`)
+  // so `PlayerStatsService` is a cheap aggregate.
+  vpip            Boolean  @default(false)
+  pfr             Boolean  @default(false)
+  threeBet        Boolean  @default(false)
+  threeBetOpp     Boolean  @default(false)
+  sawFlop         Boolean  @default(false)
+  wonAtShowdown   Boolean  @default(false)
+
+  // Denormalized from `Hand` for the per-user / per-club indexes.
+  clubId          String
+  tableId         String
+  endedAt         DateTime
+
+  hand Hand @relation(fields: [handId], references: [id], onDelete: Cascade)
+
+  @@unique([handId, userId])
+  @@unique([handId, seatIndex])
+  // "My hands", newest first.
+  @@index([userId, endedAt, handId])
+  // Player stats in a club.
+  @@index([clubId, userId])
+  @@map("hand_players")
+}
+
+model HandAction {
+  id            String         @id @default(cuid())
+  handId        String
+  /// 0-based order within the hand.
+  seq           Int
+  street        HandStreet
+  /// Null only for a system entry with no seat.
+  userId        String?
+  seatIndex     Int?
+  type          HandActionType
+  /// Chips this action added to the pot.
+  amountCents   BigInt
+  /// The player's total committed on this street after the action.
+  totalBetCents BigInt
+  /// Pot size right after the action.
+  potAfterCents BigInt
+
+  hand Hand @relation(fields: [handId], references: [id], onDelete: Cascade)
+
+  @@unique([handId, seq])
+  @@map("hand_actions")
+}
+
+model HandPot {
+  id              String   @id @default(cuid())
+  handId          String
+  /// 0 = main pot, 1+ = side pots.
+  potIndex        Int
+  /// Pot size before rake.
+  amountCents     BigInt
+  rakeCents       BigInt
+  eligibleUserIds String[]
+  /// `[{ userId, amountCents }]` — gross share per winner (Σ = amountCents).
+  winners         Json
+
+  hand Hand @relation(fields: [handId], references: [id], onDelete: Cascade)
+
+  @@unique([handId, potIndex])
+  @@map("hand_pots")
+}
+
+// ---------- Crash safety (Sprint 26) ----------
+
+// Journal of chips sitting at a live table. Seats and stacks live only in the
+// server's memory; this row is what survives a crash / restart, and it is the
+// **claim ticket** for those chips: whoever deletes the row (a normal
+// cash-out, the graceful-shutdown cash-out, or the boot-time recovery of a
+// dead process) is the one — and the only one — who credits the wallet, in
+// the same transaction. So a stack can never be paid back twice.
+//
+// Written by `SeatStakeService` only: created with the buy-in (same
+// transaction as the wallet debit + BUY_IN row), updated on a rebuy and at
+// the end of every hand, deleted with the cash-out. During a hand the row
+// still holds the start-of-hand stack, so a crash mid-hand voids that hand:
+// everyone gets back what they started it with.
+//
+// Deliberately no foreign keys: this is a recovery journal and must never be
+// cascaded away by a table / membership delete.
+model TableSeatStake {
+  id         String   @id @default(cuid())
+  tableId    String
+  clubId     String
+  userId     String
+  /// The seat's stack as of the last sync (buy-in / rebuy / end of hand), cents.
+  stackCents BigInt
+  /// Chips this player left in a still-running pot by standing up mid-hand
+  /// (dead money). Returned only if that hand is voided by a crash/restart;
+  /// the row is dropped when the hand is settled normally.
+  inPotCents BigInt   @default(0)
+  /// The server process that owns this seat. Boot recovery refunds every row
+  /// that belongs to another (dead) process.
+  bootId     String
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([tableId, userId])
+  @@index([bootId])
+  @@map("table_seat_stakes")
+}
+
+/// Runtime secrets this process creates for itself (JWT signing key) when the
+/// host does not inject one. The value is never returned by an API route.
+model AppSecret {
+  key       String   @id
+  value     String
+  createdAt DateTime @default(now())
+
+  @@map("app_secrets")
+}

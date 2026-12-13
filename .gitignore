@@ -1,0 +1,12 @@
+node_modules/
+dist/
+web/dist/
+.env
+.env.*
+!.env.example
+.pglite/
+server/uploads/
+*.log
+.DS_Store
+coverage/
+.prisma/

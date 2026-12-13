@@ -1,0 +1,3 @@
+Source: ofirsuri10-byte/shark-poker @ mvp-integration (tree a7fec0fce756d7406c49eee6f60f9df95a35cf72), fetched via GitHub contents API.
+Excluded: server/.env.example (matched .env* skip rule; template only).
+client-contracts/: reference copies of client/src API + Socket contract files.
