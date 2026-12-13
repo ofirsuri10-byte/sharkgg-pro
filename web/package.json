@@ -6,7 +6,8 @@
     "dev": "vite --host 0.0.0.0 --port 5173",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
-    "check:lobby": "node scripts/check-lobby-header.mjs"
+    "check:lobby": "node scripts/check-lobby-header.mjs",
+    "check:home": "node scripts/check-home-card.mjs"
   },
   "dependencies": {
     "@fontsource/noto-sans-hebrew": "^5.2.8",
