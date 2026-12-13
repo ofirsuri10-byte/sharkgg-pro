@@ -81,6 +81,34 @@ export interface Membership {
 }
 
 /**
+ * Accept a table from an API that predates the cents fields (the older server
+ * sends whole chips + a whole-percent fee). Whole chips × 100 is exact, so
+ * nothing is rounded. A server that sends the cents fields is used as is.
+ */
+export function normalizeTable(raw: ClubTable): ClubTable {
+  if (Number.isSafeInteger(raw.smallBlindCents)) return raw;
+  const legacy = raw as unknown as Record<string, unknown>;
+  const cents = (k: string): number => {
+    const v = Number(legacy[k] ?? 0);
+    return Number.isFinite(v) ? Math.round(v * 100) : 0;
+  };
+  return {
+    ...raw,
+    smallBlindCents: cents('smallBlind'),
+    bigBlindCents: cents('bigBlind'),
+    buyInMinCents: cents('buyInMin'),
+    buyInMaxCents: cents('buyInMax'),
+    feeCapCents: cents('feeCap'),
+    feeBps: cents('fee'),
+    anteCents: 0,
+    gameMode: 'REGULAR',
+    boards: 1,
+    autoStartPlayers: 2,
+    title: '',
+  };
+}
+
+/**
  * A club table. Money is exact integer cents (`*Cents`) and basis points
  * (`feeBps`, 500 = 5%). Always compute with those; the server's chip/percent
  * copies (`smallBlind`, `fee`, …) are display-only and not typed here on purpose.

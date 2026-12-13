@@ -9,6 +9,7 @@ import {
   type MemberClub,
   type Membership,
   type PublicUser,
+  normalizeTable,
 } from './api';
 import { roleLabel } from './format';
 import { Home } from './screens/Home';
@@ -98,7 +99,7 @@ export function App() {
       api<ClubTable[]>(`/api/clubs/${prefer}/tables`, { token: authToken }),
     ]);
     setMe(membership);
-    setTables(list);
+    setTables(list.map(normalizeTable));
     if (membership.role && membership.role !== 'PLAYER') {
       const reqs = await api<unknown[]>(`/api/clubs/${prefer}/members/requests`, { token: authToken }).catch(() => []);
       const deps = await api<Deposit[]>(`/api/clubs/${prefer}/deposits`, { token: authToken }).catch(() => []);

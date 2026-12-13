@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 
-import { api, type ClubTable, type MemberRow } from '../api';
+import { api, normalizeTable, type ClubTable, type MemberRow } from '../api';
 import { formatCents, roleBadge } from '../format';
 import { Chevron } from '../icons';
 import { Face } from './TableRoom';
@@ -108,7 +108,7 @@ export function useClubHands(token: string, clubId: string, staff: boolean) {
     let cancel = false;
     void (async () => {
       try {
-        const t = await api<ClubTable[]>('/api/clubs/' + clubId + '/tables', { token });
+        const t = (await api<ClubTable[]>('/api/clubs/' + clubId + '/tables', { token })).map(normalizeTable);
         if (cancel) return;
         setTables(t);
         const h = await loadClubHands(token, clubId, staff, t);
