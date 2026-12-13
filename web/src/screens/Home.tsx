@@ -1,23 +1,26 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { api, type MemberClub, type PublicUser } from '../api';
+import { ClubLogoView, getClubLogo, setClubLogo } from '../clubLogos';
 import { roleLabel } from '../format';
+import { CongratsScreen, CreateClubScreen, type CreatedClub } from './CreateClub';
 
 export function Home(props: {
   token: string;
   user: PublicUser;
   clubs: MemberClub[];
   onOpen: (clubId: string) => void;
-  onCreate: (name: string) => Promise<void>;
+  onCreate: (name: string) => Promise<{ clubId: string; displayId: string; name: string }>;
   onLogout: () => void;
 }) {
   const [query, setQuery] = useState('');
   const [found, setFound] = useState<{ clubId: string; displayId: string; name: string; memberCount: number; tableCount?: number; isMember: boolean } | null>(null);
   const [searchErr, setSearchErr] = useState('');
   const [note, setNote] = useState('');
-  const [createOpen, setCreateOpen] = useState(false);
-  const [name, setName] = useState('');
-  const [createErr, setCreateErr] = useState('');
+  const [view, setView] = useState<'hub' | 'create' | 'congrats'>('hub');
+  const [created, setCreated] = useState<CreatedClub | null>(null);
+  const [active, setActive] = useState(0);
+  const carRef = useRef<HTMLDivElement>(null);
   const [meOpen, setMeOpen] = useState(false);
   const [tab, setTab] = useState<'club' | 'live' | 's1' | 's2' | 'final'>('club');
 
@@ -45,6 +48,56 @@ export function Home(props: {
   }, [props.clubs, query]);
 
   const slides = props.clubs.length + 1;
+
+  function onCarouselScroll() {
+    const el = carRef.current;
+    if (!el) return;
+    const mid = el.scrollLeft + el.clientWidth / 2;
+    let best = 0;
+    let bestD = Infinity;
+    Array.from(el.children).forEach((node, i) => {
+      const c = node as HTMLElement;
+      const d = Math.abs(c.offsetLeft + c.offsetWidth / 2 - mid);
+      if (d < bestD) { bestD = d; best = i; }
+    });
+    setActive(best);
+  }
+
+  function goCreate() { setView('create'); }
+
+  async function confirmCreate(clubName: string, logo: string, file: Blob | null) {
+    const res = await props.onCreate(clubName);
+    setClubLogo(res.clubId, logo);
+    if (file) {
+      // Best effort: also store it on the server (ephemeral on free hosting).
+      try {
+        const fd = new FormData();
+        fd.append('logo', file, 'logo.jpg');
+        const base = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '');
+        await fetch(base + '/api/clubs/' + res.clubId + '/logo', {
+          method: 'POST',
+          headers: { Authorization: 'Bearer ' + props.token },
+          body: fd,
+        });
+      } catch { /* the local copy is already saved */ }
+    }
+    setCreated({ ...res, logo });
+    setView('congrats');
+  }
+
+  if (view === 'create') {
+    return <CreateClubScreen onBack={() => setView('hub')} onConfirm={confirmCreate} />;
+  }
+  if (view === 'congrats' && created) {
+    return (
+      <CongratsScreen
+        club={created}
+        master={props.user.nickname}
+        onBack={() => setView('hub')}
+        onEnter={() => props.onOpen(created.clubId)}
+      />
+    );
+  }
 
   return (
     <div className="hub" data-screen="home">
@@ -125,42 +178,55 @@ export function Home(props: {
 
       {tab === 'club' ? (
         <>
-          <div className="hub-carousel">
+          <div className="hub-carousel" ref={carRef} onScroll={onCarouselScroll}>
             {props.clubs.map((c) => (
-              <button key={c.clubId} className="hub-slide club-slide" type="button" onClick={() => props.onOpen(c.clubId)}>
-                <div className="club-art">
-                  <span className="club-share" aria-hidden>↗</span>
-                  <div className="club-art-name">{c.name}</div>
-                  <div className="club-art-id">ID {c.displayId}</div>
-                  <div className="club-art-meta">
+              <div key={c.clubId} className="hub-slide club-slide-wrap">
+                <button className="club-slide" type="button" onClick={() => props.onOpen(c.clubId)}>
+                  <div className="club-art">
+                    <span className="club-mark" aria-hidden>♣</span>
+                    <span className="club-share" aria-hidden>
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M12 15V3M8 7l4-4 4 4" />
+                        <path d="M5 12v7a2 2 0 002 2h10a2 2 0 002-2v-7" />
+                      </svg>
+                    </span>
+                    <div className="club-art-bottom">
+                      <ClubLogoView value={getClubLogo(c.clubId)} className="club-art-logo" />
+                      <div className="club-art-text">
+                        <div className="club-art-name">{c.name}</div>
+                        <span className="club-art-id">ID {c.displayId}</span>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="club-meta">
                     {roleLabel(c.role)} · {c.memberCount} players · {c.tableCount ?? 0} tables
                   </div>
-                </div>
-              </button>
+                </button>
+              </div>
             ))}
             <article className="hub-slide create-slide" id="create-slide">
               <div className="create-art">
                 <span className="create-watermark" aria-hidden>♣</span>
-                <div className="create-logo">Shark<span>GG</span></div>
-                <p>Create a club and run your own poker club</p>
+                <span className="create-reflect" aria-hidden>♣</span>
+                <div className="create-logo">Shark<span className="g-slash">G</span><span className="g-plain">G</span></div>
+                <p>Create a club and run<br />your own poker club</p>
               </div>
-              <button className="create-btn" type="button" onClick={() => { setCreateErr(''); setCreateOpen(true); }}>
+              <button className="create-btn" type="button" onClick={goCreate}>
                 Create Club
               </button>
             </article>
           </div>
           <div className="hub-dots" aria-hidden>
-            {Array.from({ length: slides }, (_, i) => <i key={i} />)}
-            <button type="button" className="hub-plus" onClick={() => setCreateOpen(true)}>+</button>
+            {Array.from({ length: slides }, (_, i) => <i key={i} className={i === active ? 'on' : ''} />)}
+            <button type="button" className="hub-plus" onClick={goCreate}>+</button>
           </div>
           <div className="hub-promo">
-            <div>
-              <div className="promo-logo">Shark<span>GG</span></div>
+            <div className="promo-copy">
+              <div className="promo-logo">Shark<span className="g-plain">G</span><span className="g-slash">G</span></div>
               <div className="promo-sub">is now on Web & Mobile</div>
+              <span className="promo-pill">Web & Mobile</span>
             </div>
-            <div className="promo-preview" aria-hidden>
-              <span />
-            </div>
+            <MiniTable />
           </div>
         </>
       ) : (
@@ -171,38 +237,31 @@ export function Home(props: {
       )}
 
       <nav className="hub-nav">
-        <div className="hub-zone">Membership Zone</div>
-        <div className="hub-tabs">
-          <button type="button" className={tab === 'club' ? 'on' : ''} onClick={() => setTab('club')}><b>♣</b>Club</button>
-          <button type="button" onClick={() => setTab('live')}><b>☆</b>Live Event</button>
-          <button type="button" onClick={() => setTab('s1')}><b>1</b>Stage 1</button>
-          <button type="button" onClick={() => setTab('s2')}><b>2</b>Stage 2</button>
-          <button type="button" onClick={() => setTab('final')}><b>F</b>Final Stage</button>
-          <button type="button" onClick={() => setMeOpen(true)}><b>○</b>Me</button>
+        <button type="button" className={'hub-side' + (tab === 'club' ? ' on' : '')} onClick={() => setTab('club')}>
+          <b>♣</b>Club
+        </button>
+        <div className="hub-tray">
+          <div className="hub-tray-bg"><div /></div>
+          <div className="hub-zone">Membership Zone</div>
+          <div className="hub-tray-tabs">
+            <button type="button" className={tab === 'live' ? 'on' : ''} onClick={() => setTab('live')}>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round"><path d="M12 3.2l2.7 5.6 6.1.8-4.5 4.2 1.1 6-5.4-3-5.4 3 1.1-6L3.2 9.6l6.1-.8z" /></svg>
+              Live Event
+            </button>
+            <button type="button" className={tab === 's1' ? 'on' : ''} onClick={() => setTab('s1')}><span className="stage-pill">1</span>Stage 1</button>
+            <button type="button" className={tab === 's2' ? 'on' : ''} onClick={() => setTab('s2')}><span className="stage-pill">2</span>Stage 2</button>
+            <button type="button" className={tab === 'final' ? 'on' : ''} onClick={() => setTab('final')}><span className="stage-pill">F</span>Final Stage</button>
+          </div>
         </div>
+        <button type="button" className="hub-side hub-me" onClick={() => setMeOpen(true)}>
+          <span className="refer-badge">Refer a Friend</span>
+          <span className="me-ico">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><circle cx="12" cy="8" r="4" /><path d="M4 21c1-4.4 4.2-6.5 8-6.5s7 2.1 8 6.5" /></svg>
+            <i className="me-dot" />
+          </span>
+          Me
+        </button>
       </nav>
-
-      {createOpen && (
-        <div className="sheet-bg" onClick={() => setCreateOpen(false)}>
-          <form
-            className="sheet hub-sheet"
-            onClick={(e) => e.stopPropagation()}
-            onSubmit={(e) => {
-              e.preventDefault();
-              setCreateErr('');
-              void props.onCreate(name).then(() => {
-                setName('');
-                setCreateOpen(false);
-              }).catch((err: Error) => setCreateErr(err.message));
-            }}
-          >
-            <h2>Create Club</h2>
-            <input className="hub-field" placeholder="Club name" value={name} onChange={(e) => setName(e.target.value)} />
-            {createErr && <p className="hub-note bad">{createErr}</p>}
-            <button className="create-btn" type="submit">Create Club</button>
-          </form>
-        </div>
-      )}
 
       {meOpen && (
         <div className="sheet-bg" onClick={() => setMeOpen(false)}>
@@ -214,5 +273,47 @@ export function Home(props: {
         </div>
       )}
     </div>
+  );
+}
+
+function MiniTable() {
+  return (
+    <svg className="promo-table" viewBox="0 0 132 84" aria-hidden role="img">
+      <defs>
+        <linearGradient id="mtBezel" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#3a3f43" />
+          <stop offset="1" stopColor="#101213" />
+        </linearGradient>
+        <radialGradient id="mtFelt" cx="50%" cy="55%" r="65%">
+          <stop offset="0" stopColor="#2f7a2a" />
+          <stop offset="1" stopColor="#164713" />
+        </radialGradient>
+      </defs>
+      <rect x="1" y="1" width="130" height="82" rx="9" fill="url(#mtBezel)" />
+      <rect x="4" y="4" width="124" height="76" rx="7" fill="#15181a" />
+      <rect x="4" y="4" width="124" height="9" rx="4" fill="#202427" />
+      <circle cx="10" cy="8.5" r="1.4" fill="#7ec8ff" />
+      <rect x="95" y="7" width="26" height="3" rx="1.5" fill="#3a3f43" />
+      <ellipse cx="66" cy="47" rx="48" ry="29" fill="#2b2f32" />
+      <ellipse cx="66" cy="47" rx="44" ry="25.5" fill="url(#mtFelt)" />
+      <ellipse cx="66" cy="47" rx="38" ry="21" fill="none" stroke="rgba(255,255,255,.14)" strokeWidth=".6" />
+      <rect x="49" y="38" width="7.2" height="10" rx="1" fill="#fff" />
+      <rect x="57.6" y="38" width="7.2" height="10" rx="1" fill="#fff" />
+      <rect x="66.2" y="38" width="7.2" height="10" rx="1" fill="#fff" />
+      <rect x="74.8" y="38" width="7.2" height="10" rx="1" fill="#fff" />
+      <text x="52.6" y="45.6" textAnchor="middle" fontSize="6" fontWeight="700" fill="#1a1a1a" fontFamily="Roboto,sans-serif">A</text>
+      <text x="61.2" y="45.6" textAnchor="middle" fontSize="6" fontWeight="700" fill="#c8102e" fontFamily="Roboto,sans-serif">K</text>
+      <text x="69.8" y="45.6" textAnchor="middle" fontSize="6" fontWeight="700" fill="#1a1a1a" fontFamily="Roboto,sans-serif">7</text>
+      <text x="78.4" y="45.6" textAnchor="middle" fontSize="6" fontWeight="700" fill="#c8102e" fontFamily="Roboto,sans-serif">Q</text>
+      <rect x="55" y="54" width="22" height="4.6" rx="2.3" fill="rgba(0,0,0,.38)" />
+      {[[66, 17], [30, 30], [102, 30], [28, 62], [104, 62], [66, 77]].map(([x, y], i) => (
+        <g key={i}>
+          <circle cx={x} cy={y} r="5.4" fill="#e8e8e8" />
+          <circle cx={x} cy={y} r="4.2" fill={['#e8944d', '#5aa0e8', '#9b6fd6', '#d65a6a', '#4cc08a', '#e8c04d'][i]} />
+          <rect x={(x as number) - 7} y={(y as number) + 5} width="14" height="4.2" rx="1.6" fill="#24282b" />
+          <rect x={(x as number) - 4.5} y={(y as number) + 6.2} width="9" height="1.6" rx=".8" fill="#4fc3f7" />
+        </g>
+      ))}
+    </svg>
   );
 }

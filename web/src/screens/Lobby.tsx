@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 
 import type { ClubTable, Membership } from '../api';
 import { countdown, formatBlinds, formatCents, formatChips } from '../format';
+import { ClubLogoView, getClubLogo } from '../clubLogos';
 import { Bell, CardsIcon, Chevron, CreditCoin, Logo, People, Pin, RedChip, Share } from '../icons';
 
 const TABS = ['All', 'NLH', 'PLO', 'AoF', '6+', 'SNG', 'MTT'] as const;
@@ -122,7 +123,7 @@ export function Lobby(props: {
 
       <div className="club-head">
         <div className="logo">
-          <Logo />
+          {getClubLogo(props.me.clubId) ? <ClubLogoView value={getClubLogo(props.me.clubId)} /> : <Logo />}
         </div>
         <div>
           <div className="club-name">

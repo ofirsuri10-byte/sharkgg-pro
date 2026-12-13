@@ -238,8 +238,9 @@ export function App() {
         }}
         onCreate={async (clubTitle) => {
           setErr('');
-          await api('/api/clubs', { token, body: { name: clubTitle } });
+          const made = await api<{ clubId: string; displayId: string; name: string }>('/api/clubs', { token, body: { name: clubTitle } });
           await loadClubs(token);
+          return made;
         }}
         onLogout={logout}
       />
