@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { api, uploadClubLogo, type MemberClub, type PublicUser } from '../api';
 import { ClubLogoView, getClubLogo, logoBlob, setClubLogo } from '../clubLogos';
-import { roleLabel } from '../format';
+import { formatCents, roleBadge, roleLabel } from '../format';
+import { ChipRed } from './clubKit';
 import { CongratsScreen, CreateClubScreen, type CreatedClub } from './CreateClub';
 
 export function Home(props: {
@@ -47,7 +48,21 @@ export function Home(props: {
     return props.clubs.filter((c) => c.name.toLowerCase().includes(q) || c.displayId.includes(q));
   }, [props.clubs, query]);
 
-  const slides = props.clubs.length + 1;
+  // Own chip balance per club. Newer servers send it in /clubs/mine; for an older
+  // server (no chipsCents field) read it from the club's /me, like the lobby does.
+  const [chips, setChips] = useState<Record<string, number>>({});
+  useEffect(() => {
+    let live = true;
+    for (const c of props.clubs) {
+      if (typeof c.chipsCents === 'number') continue;
+      void api<{ chipsCents?: number }>(`/api/clubs/${c.clubId}/me`, { token: props.token })
+        .then((m) => {
+          if (live && typeof m.chipsCents === 'number') setChips((prev) => ({ ...prev, [c.clubId]: m.chipsCents as number }));
+        })
+        .catch(() => { /* pill shows "-" until the balance is known */ });
+    }
+    return () => { live = false; };
+  }, [props.clubs, props.token]);
 
   function onCarouselScroll() {
     const el = carRef.current;
@@ -174,27 +189,7 @@ export function Home(props: {
           <div className="hub-carousel" ref={carRef} onScroll={onCarouselScroll}>
             {props.clubs.map((c) => (
               <div key={c.clubId} className="hub-slide club-slide-wrap">
-                <button className="club-slide" type="button" onClick={() => props.onOpen(c.clubId)}>
-                  <div className="club-art">
-                    <span className="club-mark" aria-hidden>♣</span>
-                    <span className="club-share" aria-hidden>
-                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-                        <path d="M12 15V3M8 7l4-4 4 4" />
-                        <path d="M5 12v7a2 2 0 002 2h10a2 2 0 002-2v-7" />
-                      </svg>
-                    </span>
-                    <div className="club-art-bottom">
-                      <ClubLogoView value={getClubLogo(c.clubId)} className="club-art-logo" />
-                      <div className="club-art-text">
-                        <div className="club-art-name">{c.name}</div>
-                        <span className="club-art-id">ID {c.displayId}</span>
-                      </div>
-                    </div>
-                  </div>
-                  <div className="club-meta">
-                    {roleLabel(c.role)} · {c.memberCount} players · {c.tableCount ?? 0} tables
-                  </div>
-                </button>
+                <ClubCard club={c} chipsCents={c.chipsCents ?? chips[c.clubId]} onOpen={() => props.onOpen(c.clubId)} />
               </div>
             ))}
             <article className="hub-slide create-slide" id="create-slide">
@@ -209,9 +204,16 @@ export function Home(props: {
               </button>
             </article>
           </div>
-          <div className="hub-dots" aria-hidden>
-            {Array.from({ length: slides }, (_, i) => <i key={i} className={i === active ? 'on' : ''} />)}
-            <button type="button" className="hub-plus" onClick={goCreate}>+</button>
+          <div className="hub-dots">
+            {props.clubs.map((c, i) => <i key={c.clubId} className={i === active ? 'on' : ''} aria-hidden />)}
+            <button
+              type="button"
+              className={'hub-plus' + (active === props.clubs.length ? ' on' : '')}
+              aria-label="Create Club"
+              onClick={goCreate}
+            >
+              <span aria-hidden />
+            </button>
           </div>
           <div className="hub-promo">
             <div className="promo-copy">
@@ -268,6 +270,50 @@ export function Home(props: {
         </div>
       )}
     </div>
+  );
+}
+
+/** ClubGG home carousel card: square club artwork, role badge + name, ID, members / chips pills. */
+function ClubCard(props: { club: MemberClub; chipsCents: number | undefined; onOpen: () => void }) {
+  const c = props.club;
+  const [broken, setBroken] = useState(false);
+  useEffect(() => setBroken(false), [c.logoUri]);
+  const badge = roleBadge(c.role);
+  const art = c.logoUri && !broken
+    ? <img className="club-art-logo" src={c.logoUri} alt="" draggable={false} onError={() => setBroken(true)} />
+    : <ClubLogoView value={getClubLogo(c.clubId)} className="club-art-logo" />;
+  return (
+    <button className="club-slide" type="button" onClick={props.onOpen}>
+      <div className="club-art">
+        {art}
+        <span className="club-share" aria-hidden>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M12 15V3M8 7l4-4 4 4" />
+            <path d="M5 12v7a2 2 0 002 2h10a2 2 0 002-2v-7" />
+          </svg>
+        </span>
+      </div>
+      <div className="club-title">
+        {badge && <i className={'club-role b-' + badge} title={roleLabel(c.role)}>{badge}</i>}
+        <span className="club-name">{c.name}</span>
+      </div>
+      <div className="club-id">(ID : {c.displayId})</div>
+      <div className="club-pills">
+        <span className="club-pill" data-members>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="#8b9096" aria-hidden>
+            <circle cx="9" cy="8" r="3.6" />
+            <path d="M2.5 19.5c.5-3.6 3.2-5.6 6.5-5.6s6 2 6.5 5.6z" />
+            <circle cx="17" cy="9" r="2.8" />
+            <path d="M15.6 14.2c3 .2 5.3 1.9 5.9 5.3h-4.4c-.2-2-.7-3.8-1.5-5.3z" />
+          </svg>
+          <span className="num">{c.memberCount.toLocaleString('en-US')}</span>
+        </span>
+        <span className="club-pill" data-chips>
+          <ChipRed size={16} />
+          <span className="num">{props.chipsCents === undefined ? '-' : formatCents(props.chipsCents)}</span>
+        </span>
+      </div>
+    </button>
   );
 }
 

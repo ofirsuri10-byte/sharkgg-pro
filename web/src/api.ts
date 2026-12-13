@@ -56,6 +56,8 @@ export interface MemberClub {
   memberCount: number;
   tableCount?: number;
   logoUri?: string | null;
+  /** Own chip balance in this club, integer cents (missing on older servers). */
+  chipsCents?: number;
 }
 
 export interface Membership {
