@@ -90,7 +90,7 @@ import { acceptSingleImage } from '../lib/upload';
  *        (any un-banned member; 404 TABLE_NOT_FOUND, 409 TABLE_CLOSED / SEAT_TAKEN / TABLE_FULL /
  *         ALREADY_SEATED, 403 NOT_CLUB_MEMBER / BANNED, 400 INVALID_SEAT / INVALID_BUY_IN /
  *         BELOW_MIN_BUYIN / ABOVE_MAX_BUYIN, 402 INSUFFICIENT_BALANCE — body { error, message, code })
- *   POST /api/clubs/:clubId/tables  { ...config } -> TableView  (OWNER only; 403 otherwise)
+ *   POST /api/clubs/:clubId/tables  { ...config } -> TableView  (OWNER or MASTER; 403 otherwise)
  *   POST /api/clubs/:clubId/tables/:tableId/kick  { userId } -> KickResult  (OWNER/ADMIN; between hands only — 409 mid-hand; 404 if not seated; works for mock-* bots)
  *   GET  /api/clubs/:clubId/players/:userId/stats -> PlayerStatsDto  (any member/ADMIN, 403 otherwise; 402 { code: ENTITLEMENT_REQUIRED, feature: PLAYER_STATS } without the sub; stub: true until hand history exists)
  *   POST   /api/clubs/:clubId/logo   (multipart: logo=<image>)   -> { clubId, logoUri, provider }  (OWNER/ADMIN)

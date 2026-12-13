@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 
-import { api, type MemberClub, type PublicUser } from '../api';
-import { ClubLogoView, getClubLogo, setClubLogo } from '../clubLogos';
+import { api, uploadClubLogo, type MemberClub, type PublicUser } from '../api';
+import { ClubLogoView, getClubLogo, logoBlob, setClubLogo } from '../clubLogos';
 import { roleLabel } from '../format';
 import { CongratsScreen, CreateClubScreen, type CreatedClub } from './CreateClub';
 
@@ -68,19 +68,11 @@ export function Home(props: {
   async function confirmCreate(clubName: string, logo: string, file: Blob | null) {
     const res = await props.onCreate(clubName);
     setClubLogo(res.clubId, logo);
-    if (file) {
-      // Best effort: also store it on the server (ephemeral on free hosting).
-      try {
-        const fd = new FormData();
-        fd.append('logo', file, 'logo.jpg');
-        const base = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '');
-        await fetch(base + '/api/clubs/' + res.clubId + '/logo', {
-          method: 'POST',
-          headers: { Authorization: 'Bearer ' + props.token },
-          body: fd,
-        });
-      } catch { /* the local copy is already saved */ }
-    }
+    // Also store it on the server (preset or upload) so every device shows it.
+    // The club already exists; a failed logo upload must not undo that.
+    try {
+      await uploadClubLogo(props.token, res.clubId, await logoBlob(logo, file));
+    } catch { /* the local copy is already saved; the owner can retry from the lobby */ }
     setCreated({ ...res, logo });
     setView('congrats');
   }

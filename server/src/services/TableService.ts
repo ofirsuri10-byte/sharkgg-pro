@@ -225,13 +225,17 @@ export async function createTable(
     throw new NotFoundError('club', clubId);
   }
 
-  // Strict authorization: the caller must hold the OWNER role *for this club*.
+  // Strict authorization (ClubGG): the caller must be the club OWNER or a
+  // manager (MASTER) *of this club*. Agents and players cannot create tables.
   const membership = await prisma.clubMember.findUnique({
     where: { clubId_userId: { clubId, userId } },
     select: { role: true },
   });
-  if (!membership || membership.role !== ClubRole.OWNER) {
-    throw new ForbiddenError('only the club owner can create tables');
+  if (
+    !membership ||
+    (membership.role !== ClubRole.OWNER && membership.role !== ClubRole.MASTER)
+  ) {
+    throw new ForbiddenError('only the club owner or a manager can create tables');
   }
 
   const tableCount = await prisma.table.count({

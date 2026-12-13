@@ -1,4 +1,6 @@
 import { useId } from 'react';
+import { flushSync } from 'react-dom';
+import { createRoot } from 'react-dom/client';
 
 /** Seven glossy ClubGG-style preset club emblems + localStorage persistence. */
 
@@ -172,4 +174,45 @@ export async function squareImage(file: File, size = 320): Promise<{ dataUrl: st
   } finally {
     URL.revokeObjectURL(url);
   }
+}
+
+/** Render a preset emblem to a square PNG so it can be stored on the server (shared across devices). */
+export async function presetPng(index: number, size = 320): Promise<Blob> {
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  flushSync(() => root.render(<PresetEmblem index={index} />));
+  const svg = host.querySelector('svg');
+  if (!svg) {
+    root.unmount();
+    throw new Error('Could not draw the logo');
+  }
+  svg.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+  svg.setAttribute('width', String(size));
+  svg.setAttribute('height', String(size));
+  const markup = new XMLSerializer().serializeToString(svg);
+  root.unmount();
+  const url = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(markup);
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const el = new Image();
+    el.onload = () => resolve(el);
+    el.onerror = () => reject(new Error('Could not draw the logo'));
+    el.src = url;
+  });
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas unavailable');
+  ctx.drawImage(img, 0, 0, size, size);
+  return new Promise<Blob>((resolve, reject) =>
+    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Could not draw the logo'))), 'image/png'),
+  );
+}
+
+/** Blob to upload for a stored logo value ('p:<i>' preset or data: URL). */
+export async function logoBlob(value: string, file: Blob | null): Promise<Blob> {
+  if (file) return file;
+  if (value.startsWith('p:')) return presetPng(Number(value.slice(2)) || 0);
+  const res = await fetch(value);
+  return res.blob();
 }

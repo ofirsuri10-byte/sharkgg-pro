@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 
 import {
   api,
+  uploadClubLogo,
   type AuthResult,
   type ClubTable,
   type Deposit,
@@ -16,10 +17,13 @@ import { ClubAdmin } from './screens/ClubAdmin';
 import { ClubCounter } from './screens/ClubCounter';
 import { ClubData } from './screens/ClubData';
 import { ClubMembers } from './screens/ClubMembers';
+import { EditLogoScreen } from './screens/CreateClub';
+import { CreateTableScreen } from './screens/CreateTable';
+import { getClubLogo, logoBlob, setClubLogo } from './clubLogos';
 import { Inbox } from './screens/Pages';
 import { TableRoom } from './screens/TableRoom';
 
-type Screen = 'lobby' | 'table' | 'inbox' | 'members' | 'counter' | 'data' | 'admin';
+type Screen = 'lobby' | 'table' | 'inbox' | 'members' | 'counter' | 'data' | 'admin' | 'create-table' | 'edit-logo';
 
 const TOKEN_KEY = 'sharkgg.token';
 const USER_KEY = 'sharkgg.user';
@@ -255,6 +259,7 @@ export function App() {
     <>
       {screen === 'lobby' && (
         <Lobby
+          token={token}
           me={me}
           tables={tables}
           inbox={inbox}
@@ -266,6 +271,32 @@ export function App() {
           }}
           dock={dockFor(me.role)}
           onDock={open}
+          onCreateTable={() => setScreen('create-table')}
+          onEditLogo={() => setScreen('edit-logo')}
+          onRefresh={() => void boot(token, clubId)}
+        />
+      )}
+      {screen === 'create-table' && (
+        <CreateTableScreen
+          token={token}
+          clubId={clubId}
+          onBack={() => setScreen('lobby')}
+          onCreated={() => {
+            setScreen('lobby');
+            void boot(token, clubId);
+          }}
+        />
+      )}
+      {screen === 'edit-logo' && (
+        <EditLogoScreen
+          current={getClubLogo(clubId)}
+          onBack={() => setScreen('lobby')}
+          onConfirm={async (logo, file) => {
+            await uploadClubLogo(token, clubId, await logoBlob(logo, file));
+            setClubLogo(clubId, logo);
+            await boot(token, clubId);
+            setScreen('lobby');
+          }}
         />
       )}
       {screen === 'table' && table && (
@@ -291,7 +322,7 @@ export function App() {
         <ClubData token={token} clubId={clubId} role={me.role} onBack={() => setScreen('lobby')} />
       )}
       {screen === 'admin' && (
-        <ClubAdmin token={token} club={me} userId={user.id} onBack={() => setScreen('lobby')} onRefresh={() => void boot(token, clubId)} onOpenData={() => setScreen('data')} />
+        <ClubAdmin token={token} club={me} userId={user.id} onBack={() => setScreen('lobby')} onRefresh={() => void boot(token, clubId)} onOpenData={() => setScreen('data')} onCreateTable={() => setScreen('create-table')} />
       )}
 
       {accountOpen && (

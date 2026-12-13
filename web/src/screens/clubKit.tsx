@@ -315,3 +315,33 @@ export function uplineOf(m: MemberRow, rows: MemberRow[]): MemberRow | null {
 export function useNow() {
   return useMemo(() => dayKey(Date.now()), []);
 }
+
+/** The club Notice editor (PUT /api/clubs/:id/notice). Shared by the lobby pencil and Club Admin. */
+export function NoticeSheet(props: { token: string; clubId: string; title: string; initial: string; onClose: () => void; onSaved: () => void }) {
+  const [notice, setNotice] = useState(props.initial);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const [msg, setMsg] = useState('');
+  async function save() {
+    setBusy(true);
+    setErr('');
+    setMsg('');
+    try {
+      await api('/api/clubs/' + props.clubId + '/notice', { method: 'PUT', token: props.token, body: { notice } });
+      setMsg('Notice saved');
+      props.onSaved();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Could not save the notice');
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <CgxSheet title={props.title} onClose={props.onClose}>
+      <textarea className="cgx-input area" dir="auto" maxLength={500} value={notice} onChange={(e) => setNotice(e.target.value)} placeholder="Write about the club." />
+      {msg && <p className="cgx-ok">{msg}</p>}
+      {err && <p className="err">{err}</p>}
+      <button className="cgx-big send" disabled={busy} onClick={() => void save()}>Save</button>
+    </CgxSheet>
+  );
+}

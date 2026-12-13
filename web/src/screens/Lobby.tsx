@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
-import type { ClubTable, Membership } from '../api';
+import { api, type ClubLevel, type ClubTable, type Membership } from '../api';
 import { countdown, formatBlinds, formatCents, formatChips } from '../format';
 import { ClubLogoView, getClubLogo } from '../clubLogos';
-import { Bell, CardsIcon, Chevron, CreditCoin, Logo, People, Pin, RedChip, Share } from '../icons';
+import { Pin } from '../icons';
+import { CgxSheet, ChipC, ChipRed, NoticeSheet } from './clubKit';
 
 const TABS = ['All', 'NLH', 'PLO', 'AoF', '6+', 'SNG', 'MTT'] as const;
 
@@ -41,6 +42,7 @@ function matchesTab(t: ClubTable, tab: (typeof TABS)[number]): boolean {
 }
 
 export function Lobby(props: {
+  token: string;
   me: Membership;
   tables: ClubTable[];
   inbox: number;
@@ -49,22 +51,50 @@ export function Lobby(props: {
   onOpen: (id: string) => void;
   dock: { key: string; label: string }[];
   onDock: (key: string) => void;
+  onCreateTable: () => void;
+  onEditLogo: () => void;
+  onRefresh: () => void;
 }) {
+  const { me } = props;
   const [tab, setTab] = useState<(typeof TABS)[number]>('All');
   const [running, setRunning] = useState(false);
   const [hideFull, setHideFull] = useState(false);
-  const [collapsed, setCollapsed] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const [now, setNow] = useState(Date.now());
   const [filterOpen, setFilterOpen] = useState(false);
   const [blind, setBlind] = useState<number | null>(null);
-  const [dockOn, setDockOn] = useState(true);
+  const [size, setSize] = useState<number | null>(null);
+  const [dockOn, setDockOn] = useState(false);
+  const [noticeOpen, setNoticeOpen] = useState(false);
+  const [levels, setLevels] = useState<ClubLevel[]>([]);
+  const [logoBroken, setLogoBroken] = useState(false);
+  const [toast, setToast] = useState('');
+  const toastTimer = useRef<number>(0);
   useEffect(() => {
     const id = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(id);
   }, []);
+  useEffect(() => {
+    let cancel = false;
+    void api<ClubLevel[]>('/api/clubs/levels', { token: props.token })
+      .then((l) => { if (!cancel) setLevels(l); })
+      .catch(() => undefined);
+    return () => { cancel = true; };
+  }, [props.token]);
+  useEffect(() => setLogoBroken(false), [me.logoUri]);
+  useEffect(() => () => window.clearTimeout(toastTimer.current), []);
+
+  const isOwner = me.role === 'OWNER';
+  const isStaff = me.role === 'OWNER' || me.role === 'MASTER';
+  const levelInfo = levels.find((l) => l.level === me.level);
+  const levelText = (levelInfo ? levelInfo.monthlyPriceCents === 0 : me.level === 1) ? 'Free Level' : 'Level ' + me.level;
 
   const blinds = useMemo(
     () => [...new Set(props.tables.map((t) => t.bigBlind))].sort((a, b) => a - b),
+    [props.tables],
+  );
+  const sizes = useMemo(
+    () => [...new Set(props.tables.map((t) => t.maxSeats))].sort((a, b) => a - b),
     [props.tables],
   );
   const rows = props.tables
@@ -73,6 +103,7 @@ export function Lobby(props: {
       if (running && !(t.handRunning || t.seatedCount > 0)) return false;
       if (hideFull && t.seatedCount >= t.maxSeats) return false;
       if (blind != null && t.bigBlind !== blind) return false;
+      if (size != null && t.maxSeats !== size) return false;
       return true;
     })
     .sort((a, b) => {
@@ -89,129 +120,141 @@ export function Lobby(props: {
       return rank(a) - rank(b);
     });
 
-  const credit = props.me.creditVisible
-    ? props.me.creditUnlimited
+  const credit = me.creditVisible
+    ? me.creditUnlimited
       ? 'Unlimited'
-      : formatCents(props.me.creditCents)
+      : formatCents(me.creditCents)
     : null;
+
+  function flash(text: string) {
+    setToast(text);
+    window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => setToast(''), 1600);
+  }
+  async function share() {
+    const ok = await copyText(me.displayId);
+    flash(ok ? 'Copied' : 'Club ID: ' + me.displayId);
+  }
+
+  const localLogo = getClubLogo(me.clubId);
+  let logo: ReactNode;
+  if (me.logoUri && !logoBroken) {
+    logo = <img src={me.logoUri} alt="" draggable={false} onError={() => setLogoBroken(true)} />;
+  } else if (localLogo) {
+    logo = <ClubLogoView value={localLogo} />;
+  } else {
+    logo = <span className="lb-emblem" aria-hidden>♣</span>;
+  }
 
   return (
     <div className="shell" data-screen="lobby">
-      <div className="link-bar" aria-hidden>
-        <span className="ok">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#3ddc84" strokeWidth="2.4">
-            <circle cx="12" cy="12" r="9" />
-            <path d="M8 12.5l2.4 2.4L16.5 9" />
+      <header className="lb-head">
+        <button className="lb-hbtn" aria-label="Back" onClick={props.onSwitch}>
+          <svg width="12" height="20" viewBox="0 0 12 20" fill="none" stroke="#fff" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M10 2L2 10l8 8" />
           </svg>
-        </span>
-        <span className="scan">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#3ddc84" strokeWidth="1.7">
-            <circle cx="12" cy="9" r="3" />
-            <path d="M6 19c1-3 3-4.5 6-4.5s5 1.5 6 4.5" />
-          </svg>
-        </span>
-      </div>
-      <header className="header">
-        <button className="icon-btn" aria-label="Account" onClick={props.onSwitch}>
-          <Chevron />
         </button>
         <h1>Club</h1>
-        <button className="icon-btn" aria-label="Notifications" onClick={props.onBell}>
-          <Bell />
+        <button className="lb-hbtn" aria-label="Notifications" onClick={props.onBell}>
+          <BellSolid />
+          {props.inbox > 0 && <i className="lb-dot" />}
         </button>
       </header>
 
-      <div className="club-head">
-        <div className="logo">
-          {getClubLogo(props.me.clubId) ? <ClubLogoView value={getClubLogo(props.me.clubId)} /> : <Logo />}
+      <section className="lb-info">
+        <div className="lb-logo-col">
+          <div className="lb-logo">
+            {logo}
+            {isOwner && (
+              <button className="lb-pen lb-pen-logo" aria-label="Edit club logo" onClick={props.onEditLogo}>
+                <Pencil />
+              </button>
+            )}
+          </div>
+          <div className="lb-level">
+            <LevelHex />
+            <span>{levelText}</span>
+          </div>
         </div>
-        <div>
-          <div className="club-name">
-            {props.me.name}
-            <button
-              className="icon-btn"
-              style={{ width: 22, height: 22 }}
-              aria-label="Share club id"
-              onClick={() => void navigator.clipboard?.writeText(props.me.displayId)}
-            >
-              <Share />
+        <div className="lb-meta">
+          <div className="lb-row1">
+            <span className="lb-name" dir="auto">{me.name}</span>
+            <button className="lb-share" aria-label="Share club ID" onClick={() => void share()}>
+              <ShareNodes />
             </button>
           </div>
-          <div className="club-id">
-            <span className="id-pill">ID</span>
-            <span className="num" style={{ fontWeight: 400, color: '#8e8e93', fontSize: 'calc(10 * var(--u))' }}>
-              {props.me.displayId}
-            </span>
+          <div className="lb-id">
+            <span className="lb-idpill">ID</span>
+            <span className="num">{me.displayId}</span>
           </div>
-          <div className="stats">
-            <span>
-              <People /> <b className="num">{props.me.memberCount.toLocaleString('en-US')}</b> Players
-            </span>
-            <span>
-              <CardsIcon /> <b className="num">{props.me.tableCount.toLocaleString('en-US')}</b> Tables
-            </span>
+          <div className="lb-counts">
+            <span>Players <b className="num">{me.memberCount.toLocaleString('en-US')}</b></span>
+            <span>Tables <b className="num">{me.tableCount.toLocaleString('en-US')}</b></span>
+          </div>
+          <div className="lb-bal" data-chips>
+            <ChipRed size={20} />
+            <span className="num">{formatCents(me.chipsCents)}</span>
           </div>
         </div>
-      </div>
+      </section>
 
-      <div className="level-row">
-        <div className="level-pill">
-          <svg width="10" height="10" viewBox="0 0 12 12" aria-hidden>
-            <path d="M6 1l4 2v3.2c0 2.4-1.7 4-4 4.8-2.3-.8-4-2.4-4-4.8V3z" fill="#6d84d6" />
+      <section className="lb-notice">
+        <div className="lb-notice-row">
+          <span className="lb-notice-label">Notice</span>
+          {isOwner && (
+            <button className="lb-pen" aria-label="Edit notice" onClick={() => setNoticeOpen(true)}>
+              <Pencil />
+            </button>
+          )}
+          {credit != null && (
+            <span className="lb-credit" data-credit>
+              <ChipC size={18} />
+              <span className="num">{credit}</span>
+            </span>
+          )}
+        </div>
+        <div className={'lb-notice-box' + (expanded ? ' open' : '') + (me.notice ? '' : ' empty')} dir="auto">
+          {me.notice || 'Write about the club.'}
+        </div>
+        <button className="lb-notice-tab" aria-label={expanded ? 'Collapse notice' : 'Expand notice'} onClick={() => setExpanded((v) => !v)}>
+          <svg width="10" height="6" viewBox="0 0 10 6" aria-hidden style={expanded ? { transform: 'rotate(180deg)' } : undefined}>
+            <path d="M0 0h10L5 6z" fill="#fff" />
           </svg>
-          Level {props.me.level}
-        </div>
-        {credit != null && (
-          <div className="bal-pill" data-credit>
-            <CreditCoin />
-            <span className="num">{credit}</span>
-          </div>
-        )}
-        <div className="bal-pill" data-chips>
-          <RedChip />
-          <span className="num">{formatCents(props.me.chipsCents)}</span>
-        </div>
-      </div>
-
-      <div className="notice-wrap">
-        <div className={collapsed ? 'notice collapsed' : 'notice'}>
-          <span className="tag">Notice</span>
-          <pre>{props.me.notice || 'Write about the club.'}</pre>
-        </div>
-        <button className="notice-tab" aria-label={collapsed ? 'Expand notice' : 'Collapse notice'} onClick={() => setCollapsed((v) => !v)}>
-          {collapsed ? '▴' : '▾'}
         </button>
-      </div>
+      </section>
 
-      <div className="jackpot">
-        <div className="bb-art">
-          BAD
-          <small>BEAT</small>
-        </div>
-        <div className="bb-amt num">{formatChips(props.me.badBeatJackpot)}</div>
-      </div>
-
-      <div className="tabs">
+      <nav className="lb-tabs">
         {TABS.map((name) => (
           <button key={name} className={tab === name ? 'on' : ''} onClick={() => setTab(name)}>
-            {name}
+            <span>{name}</span>
           </button>
         ))}
-      </div>
-      <div className="filters">
-        <label>
+      </nav>
+      <div className="lb-filters">
+        <label className="lb-check">
           <input type="checkbox" checked={running} onChange={(e) => setRunning(e.target.checked)} />
+          <i aria-hidden />
           Running Tables
         </label>
-        <label>
+        <label className="lb-check">
           <input type="checkbox" checked={hideFull} onChange={(e) => setHideFull(e.target.checked)} />
+          <i aria-hidden />
           Hide Full Tables
         </label>
-        <button className="filter-btn" onClick={() => setFilterOpen(true)}>
-          Filter ▾
+        <button className={'lb-filter' + (blind != null || size != null ? ' active' : '')} onClick={() => setFilterOpen(true)}>
+          <Funnel />
+          Filter
+          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#a0a3a8" strokeWidth="2.6" strokeLinecap="round" aria-hidden>
+            <path d="M6 9l6 6 6-6" />
+          </svg>
         </button>
       </div>
       <div className="list">
+        {isStaff && (
+          <button className="lb-create" onClick={props.onCreateTable}>
+            Create New Table
+          </button>
+        )}
         {rows.map((t) => {
           const pct = t.maxSeats ? t.seatedCount / t.maxSeats : 0;
           const c = 2 * Math.PI * 18;
@@ -277,7 +320,7 @@ export function Lobby(props: {
         })}
       </div>
 
-      {dockOn && (
+      {dockOn ? (
         <nav className="dock" data-dock>
           {props.dock.map((item) => (
             <button key={item.key} onClick={() => props.onDock(item.key)}>
@@ -290,50 +333,127 @@ export function Lobby(props: {
             ×
           </button>
         </nav>
-      )}
-      {!dockOn && (
-        <button
-          className="icon-btn"
-          style={{
-            position: 'fixed',
-            right: 16,
-            bottom: 22,
-            width: 48,
-            height: 48,
-            borderRadius: 24,
-            background: '#14a35c',
-            zIndex: 30,
-          }}
-          aria-label="Open menu"
-          onClick={() => setDockOn(true)}
-        >
-          ▦
+      ) : (
+        <button className="lb-fab" aria-label="Open menu" onClick={() => setDockOn(true)}>
+          <span />
+          <span />
+          <span />
         </button>
       )}
 
+      {toast && <div className="lb-toast" role="status">{toast}</div>}
+
+      {noticeOpen && (
+        <NoticeSheet
+          token={props.token}
+          clubId={me.clubId}
+          title="Notice"
+          initial={me.notice}
+          onClose={() => setNoticeOpen(false)}
+          onSaved={props.onRefresh}
+        />
+      )}
+
       {filterOpen && (
-        <div className="sheet-bg" onClick={() => setFilterOpen(false)}>
-          <div className="sheet" onClick={(e) => e.stopPropagation()}>
-            <h2>Blind level</h2>
-            <button className="row-btn" onClick={() => { setBlind(null); setFilterOpen(false); }}>
-              All blinds
-            </button>
+        <CgxSheet title="Filter" onClose={() => setFilterOpen(false)}>
+          <div className="lb-fsec">Blinds</div>
+          <div className="lb-opts">
+            <button className={'lb-opt' + (blind == null ? ' on' : '')} onClick={() => setBlind(null)}>All</button>
             {blinds.map((bb) => (
-              <button
-                key={bb}
-                className="row-btn"
-                onClick={() => {
-                  setBlind(bb);
-                  setFilterOpen(false);
-                }}
-              >
-                <span className="num">{formatChips(bb / 2)}/{formatChips(bb)}</span>
+              <button key={bb} className={'lb-opt num' + (blind === bb ? ' on' : '')} onClick={() => setBlind(bb)}>
+                {formatChips(bb / 2)}/{formatChips(bb)}
               </button>
             ))}
           </div>
-        </div>
+          <div className="lb-fsec">Table Size</div>
+          <div className="lb-opts">
+            <button className={'lb-opt' + (size == null ? ' on' : '')} onClick={() => setSize(null)}>All</button>
+            {sizes.map((n) => (
+              <button key={n} className={'lb-opt num' + (size === n ? ' on' : '')} onClick={() => setSize(n)}>
+                {n}
+              </button>
+            ))}
+          </div>
+          <button className="cgx-big send" onClick={() => setFilterOpen(false)}>Confirm</button>
+        </CgxSheet>
       )}
     </div>
+  );
+}
+
+async function copyText(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    /* fall through to the legacy path */
+  }
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    ta.remove();
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+function BellSolid() {
+  return (
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="#fff" aria-hidden>
+      <path d="M12 2.5a1.4 1.4 0 011.4 1.4v.6A6.3 6.3 0 0118.3 11v4.2l1.8 2.2a.9.9 0 01-.7 1.5H4.6a.9.9 0 01-.7-1.5l1.8-2.2V11a6.3 6.3 0 014.9-6.5v-.6A1.4 1.4 0 0112 2.5zM9.4 20h5.2a2.6 2.6 0 01-5.2 0z" />
+    </svg>
+  );
+}
+
+function Pencil() {
+  return (
+    <svg width="11" height="11" viewBox="0 0 24 24" fill="#fff" aria-hidden>
+      <path d="M3 17.3V21h3.7L17.8 9.9l-3.7-3.7L3 17.3zM20.7 7c.4-.4.4-1 0-1.4l-2.3-2.3c-.4-.4-1-.4-1.4 0l-1.8 1.8 3.7 3.7L20.7 7z" />
+    </svg>
+  );
+}
+
+function ShareNodes() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="#8e9299" aria-hidden>
+      <circle cx="18" cy="5" r="3" />
+      <circle cx="6" cy="12" r="3" />
+      <circle cx="18" cy="19" r="3" />
+      <path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4" stroke="#8e9299" strokeWidth="1.8" />
+    </svg>
+  );
+}
+
+function LevelHex() {
+  return (
+    <svg className="lb-hex" width="22" height="24" viewBox="0 0 22 24" aria-hidden>
+      <defs>
+        <linearGradient id="lbHexG" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#f4f6f8" />
+          <stop offset="0.5" stopColor="#b9c0c8" />
+          <stop offset="1" stopColor="#7d8690" />
+        </linearGradient>
+      </defs>
+      <path d="M11 1l9.5 5.5v11L11 23 1.5 17.5v-11z" fill="url(#lbHexG)" stroke="#5e6670" strokeWidth="1" />
+      <path d="M11 6l5.2 3v6L11 18l-5.2-3V9z" fill="#8f98a2" stroke="#eef1f4" strokeWidth=".8" />
+    </svg>
+  );
+}
+
+function Funnel() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="#a0a3a8" aria-hidden>
+      <path d="M3 4h18l-7 8.5V19l-4 2v-8.5z" />
+    </svg>
   );
 }
 

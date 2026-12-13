@@ -149,3 +149,37 @@ export function socketUrl(): string {
   if (typeof location !== 'undefined') return location.origin;
   return 'http://127.0.0.1:4000';
 }
+
+export interface ClubLevel {
+  level: number;
+  name: string;
+  maxMembers: number;
+  monthlyPriceCents: number;
+  price: number;
+}
+
+/** Upload a club logo image (OWNER/ADMIN). Throws ApiError on any failure — never a silent success. */
+export async function uploadClubLogo(token: string, clubId: string, image: Blob): Promise<{ clubId: string; logoUri: string }> {
+  const fd = new FormData();
+  fd.append('logo', image, image.type === 'image/png' ? 'logo.png' : 'logo.jpg');
+  const res = await fetch(`${BASE}/api/clubs/${clubId}/logo`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+    body: fd,
+  });
+  const text = await res.text();
+  let data: unknown = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    data = null;
+  }
+  if (!res.ok) {
+    const message =
+      data && typeof data === 'object' && 'message' in data && typeof data.message === 'string'
+        ? data.message
+        : res.statusText || 'Could not upload the logo';
+    throw new ApiError(res.status, message);
+  }
+  return data as { clubId: string; logoUri: string };
+}
