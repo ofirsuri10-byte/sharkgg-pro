@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 
 import {
   api,
@@ -10,6 +10,7 @@ import {
   type PublicUser,
 } from './api';
 import { roleLabel } from './format';
+import { Home } from './screens/Home';
 import { Lobby } from './screens/Lobby';
 import { Admin, Counter, DataScreen, Inbox, Members } from './screens/Pages';
 import { TableRoom } from './screens/TableRoom';
@@ -66,7 +67,7 @@ export function App() {
   const [phone, setPhone] = useState('');
   const [nickname, setNickname] = useState('');
   const [clubName, setClubName] = useState('');
-  const [joinCode, setJoinCode] = useState('');
+  const authGen = useRef(0);
 
   const persist = (auth: AuthResult) => {
     localStorage.setItem(TOKEN_KEY, auth.token);
@@ -75,37 +76,35 @@ export function App() {
     setUser(auth.user);
   };
 
-  const boot = useCallback(async (authToken: string, prefer?: string) => {
+  const loadClubs = useCallback(async (authToken: string) => {
     const mine = await api<MemberClub[]>('/api/clubs/mine', { token: authToken });
     setClubs(mine);
-    const preferred = mine.find((c) => c.clubId === prefer) ?? mine[0];
-    if (!preferred) {
-      setMe(null);
-      setClubId(null);
-      setTables([]);
-      return;
-    }
-    setClubId(preferred.clubId);
+    return mine;
+  }, []);
+
+  const boot = useCallback(async (authToken: string, prefer: string) => {
+    await loadClubs(authToken);
+    setClubId(prefer);
     const [membership, list] = await Promise.all([
-      api<Membership>(`/api/clubs/${preferred.clubId}/me`, { token: authToken }),
-      api<ClubTable[]>(`/api/clubs/${preferred.clubId}/tables`, { token: authToken }),
+      api<Membership>(`/api/clubs/${prefer}/me`, { token: authToken }),
+      api<ClubTable[]>(`/api/clubs/${prefer}/tables`, { token: authToken }),
     ]);
     setMe(membership);
     setTables(list);
     if (membership.role && membership.role !== 'PLAYER') {
-      const reqs = await api<unknown[]>(`/api/clubs/${preferred.clubId}/members/requests`, { token: authToken }).catch(() => []);
-      const deps = await api<Deposit[]>(`/api/clubs/${preferred.clubId}/deposits`, { token: authToken }).catch(() => []);
+      const reqs = await api<unknown[]>(`/api/clubs/${prefer}/members/requests`, { token: authToken }).catch(() => []);
+      const deps = await api<Deposit[]>(`/api/clubs/${prefer}/deposits`, { token: authToken }).catch(() => []);
       setInbox(reqs.length + deps.length);
     } else {
       setInbox(0);
     }
-  }, []);
+  }, [loadClubs]);
 
   useEffect(() => {
     let cancel = false;
     (async () => {
       try {
-        if (token) await boot(token);
+        if (token) await loadClubs(token);
       } catch (e) {
         if (!cancel) setErr(e instanceof Error ? e.message : 'Could not reach SharkGG');
       } finally {
@@ -115,7 +114,7 @@ export function App() {
     return () => {
       cancel = true;
     };
-  }, [token, boot]);
+  }, [token, loadClubs]);
 
   function logout() {
     localStorage.removeItem(TOKEN_KEY);
@@ -126,26 +125,32 @@ export function App() {
     setClubId(null);
     setClubs([]);
     setAccountOpen(false);
+    setErr('');
     setReady(true);
   }
 
   async function login(e: FormEvent) {
     e.preventDefault();
+    const gen = ++authGen.current;
     setErr('');
     try {
       const auth = await api<AuthResult>('/api/auth/login', { body: { email, password } });
       persist(auth);
       setAccountOpen(false);
       setReady(false);
-      await boot(auth.token);
+      setErr('');
+      await loadClubs(auth.token);
+      setClubId(null);
+      setMe(null);
       setReady(true);
     } catch (err2) {
-      setErr(err2 instanceof Error ? err2.message : 'Login failed');
+      if (gen === authGen.current) setErr(err2 instanceof Error ? err2.message : 'Login failed');
     }
   }
 
   async function register(e: FormEvent) {
     e.preventDefault();
+    const gen = ++authGen.current;
     setErr('');
     try {
       const auth = await api<AuthResult>('/api/auth/register', {
@@ -153,43 +158,26 @@ export function App() {
       });
       persist(auth);
       setReady(false);
-      await boot(auth.token);
+      setErr('');
+      await loadClubs(auth.token);
+      setClubId(null);
+      setMe(null);
       setReady(true);
     } catch (err2) {
-      setErr(err2 instanceof Error ? err2.message : 'Could not create the account');
+      if (gen === authGen.current) setErr(err2 instanceof Error ? err2.message : 'Could not create the account');
     }
   }
 
-  async function createClub(e: FormEvent) {
-    e.preventDefault();
+  async function createClub(name: string) {
     if (!token) return;
     setErr('');
-    try {
-      const created = await api<{ clubId: string }>('/api/clubs', { token, body: { name: clubName } });
-      setClubName('');
-      setAccountOpen(false);
-      setScreen('lobby');
-      await boot(token, created.clubId);
-    } catch (err2) {
-      setErr(err2 instanceof Error ? err2.message : 'Could not create the club');
-    }
-  }
-
-  async function requestJoin(e: FormEvent) {
-    e.preventDefault();
-    if (!token) return;
-    setErr('');
-    try {
-      const found = await api<{ clubId: string; name: string }>(`/api/clubs/search/${joinCode.trim()}`, { token });
-      await api(`/api/clubs/${found.clubId}/members/requests`, {
-        token,
-        body: { message: 'Request to join' },
-      });
-      setJoinCode('');
-      setErr(`Request sent to ${found.name}. The owner approves it in Inbox.`);
-    } catch (err2) {
-      setErr(err2 instanceof Error ? err2.message : 'Could not find that club');
-    }
+    const created = await api<{ clubId: string }>('/api/clubs', { token, body: { name } });
+    setClubName('');
+    setAccountOpen(false);
+    await loadClubs(token);
+    setClubId(null);
+    setMe(null);
+    void created;
   }
 
   const open = (key: string) => {
@@ -215,8 +203,8 @@ export function App() {
         <h1 style={{ fontWeight: 500 }}>SharkGG</h1>
         <p className="muted">Create an account, then open a club. You are that club’s owner.</p>
         <div className="seg">
-          <button className={authMode === 'register' ? 'on' : ''} type="button" onClick={() => setAuthMode('register')}>Create account</button>
-          <button className={authMode === 'login' ? 'on' : ''} type="button" onClick={() => setAuthMode('login')}>Log in</button>
+          <button className={authMode === 'register' ? 'on' : ''} type="button" onClick={() => { authGen.current += 1; setErr(''); setAuthMode('register'); }}>Create account</button>
+          <button className={authMode === 'login' ? 'on' : ''} type="button" onClick={() => { authGen.current += 1; setErr(''); setAuthMode('login'); }}>Log in</button>
         </div>
         {authMode === 'register' ? (
           <form onSubmit={(e) => void register(e)}>
@@ -240,21 +228,21 @@ export function App() {
 
   if (!me || !clubId) {
     return (
-      <div className="shell page-pad" data-screen="create-club">
-        <h1 style={{ fontWeight: 500 }}>Open a club</h1>
-        <p className="muted">You become the owner. Later you can make members a Master, Super Agent, or Agent.</p>
-        <form onSubmit={(e) => void createClub(e)}>
-          <input className="field" placeholder="Club name" value={clubName} onChange={(ev) => setClubName(ev.target.value)} />
-          <button className="btn send" style={{ width: '100%', marginTop: 8 }} type="submit">Create club</button>
-        </form>
-        <form onSubmit={(e) => void requestJoin(e)} style={{ marginTop: 16 }}>
-          <p className="muted">Or ask to join with a club ID</p>
-          <input className="field" placeholder="6-digit ID" value={joinCode} onChange={(ev) => setJoinCode(ev.target.value)} />
-          <button className="btn ghost" style={{ width: '100%', marginTop: 8 }} type="submit">Request to join</button>
-        </form>
-        <button className="btn claim" style={{ width: '100%', marginTop: 16 }} type="button" onClick={logout}>Log out</button>
-        {err && <p className="err">{err}</p>}
-      </div>
+      <Home
+        token={token}
+        user={user}
+        clubs={clubs}
+        onOpen={(id) => {
+          setErr('');
+          void boot(token, id);
+        }}
+        onCreate={async (clubTitle) => {
+          setErr('');
+          await api('/api/clubs', { token, body: { name: clubTitle } });
+          await loadClubs(token);
+        }}
+        onLogout={logout}
+      />
     );
   }
 
@@ -266,7 +254,7 @@ export function App() {
           tables={tables}
           inbox={inbox}
           onBell={() => setScreen('inbox')}
-          onSwitch={() => setAccountOpen(true)}
+          onSwitch={() => { setClubId(null); setMe(null); setErr(''); }}
           onOpen={(id) => {
             setTableId(id);
             setScreen('table');
@@ -284,21 +272,21 @@ export function App() {
           balanceCents={me.chipsCents}
           onLeave={() => {
             setScreen('lobby');
-            void boot(token);
+            void boot(token, clubId);
           }}
-          onBalance={() => void boot(token)}
+          onBalance={() => void boot(token, clubId)}
         />
       )}
       {screen === 'inbox' && <Inbox token={token} clubId={clubId} role={me.role} onBack={() => setScreen('lobby')} />}
       {screen === 'members' && (
         <Members token={token} clubId={clubId} viewerRole={me.role} onBack={() => setScreen('lobby')} />
       )}
-      {screen === 'counter' && <Counter token={token} clubId={clubId} role={me.role} onBack={() => { setScreen('lobby'); void boot(token); }} />}
+      {screen === 'counter' && <Counter token={token} clubId={clubId} role={me.role} onBack={() => { setScreen('lobby'); void boot(token, clubId); }} />}
       {screen === 'data' && (
         <DataScreen token={token} clubId={clubId} userId={user.id} role={me.role} onBack={() => setScreen('lobby')} />
       )}
       {screen === 'admin' && (
-        <Admin token={token} club={me} onBack={() => setScreen('lobby')} onRefresh={() => void boot(token)} />
+        <Admin token={token} club={me} onBack={() => setScreen('lobby')} onRefresh={() => void boot(token, clubId)} />
       )}
 
       {accountOpen && (
@@ -320,7 +308,7 @@ export function App() {
                 <span className="muted">{roleLabel(c.role)}</span>
               </button>
             ))}
-            <form onSubmit={(e) => void createClub(e)}>
+            <form onSubmit={(e) => { e.preventDefault(); void createClub(clubName); }}>
               <input className="field" placeholder="New club name" value={clubName} onChange={(ev) => setClubName(ev.target.value)} />
               <button className="btn send" style={{ width: '100%', marginTop: 8 }} type="submit">Create club</button>
             </form>

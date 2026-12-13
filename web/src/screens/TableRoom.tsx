@@ -499,6 +499,7 @@ export function TableRoom(props: {
         </div>
       </div>
 
+      <div className="cg-bottom">
       {myTurn && state && (
         <div className="actions" data-actions>
           <div className="action-col">
@@ -528,20 +529,21 @@ export function TableRoom(props: {
         </div>
       )}
 
-      {hero && !myTurn && state?.handInProgress && (
-        <div style={{ padding: '4px 12px 10px', background: '#111214' }}>
-          <button className="action-btn" onClick={() => setPre((p) => (p === 'CHECK_FOLD' ? null : 'CHECK_FOLD'))}>
-            {pre === 'CHECK_FOLD' ? '✓ ' : ''}Check / Fold
-          </button>
-        </div>
-      )}
-
-      {hero && (hero.missedBigBlind || hero.missedSmallBlind) && (
+      {!myTurn && hero && (hero.missedBigBlind || hero.missedSmallBlind) && (
         <div className="split" style={{ padding: 8, background: '#111214' }}>
           <button className="action-btn" onClick={() => sock?.emit('client:sitIn', { tableId: props.table.id, missedBlinds: 'POST' })}>Post blinds</button>
           <button className="action-btn" onClick={() => sock?.emit('client:sitIn', { tableId: props.table.id, missedBlinds: 'WAIT' })}>Wait</button>
         </div>
       )}
+
+      {!myTurn && hero && !(hero.missedBigBlind || hero.missedSmallBlind) && state?.handInProgress && (
+        <div style={{ padding: '4px 12px 8px', background: '#111214' }}>
+          <button className="action-btn" onClick={() => setPre((p) => (p === 'CHECK_FOLD' ? null : 'CHECK_FOLD'))}>
+            {pre === 'CHECK_FOLD' ? '✓ ' : ''}Check / Fold
+          </button>
+        </div>
+      )}
+      </div>
 
       {slider && hero && state && (
         <div className="sheet-bg" onClick={() => setSlider(false)}>
