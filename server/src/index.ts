@@ -6,6 +6,7 @@ import express, { type Request, type Response } from 'express';
 import cors from 'cors';
 import { Server } from 'socket.io';
 
+import { runningCommit } from './lib/buildInfo';
 import { config } from './lib/config';
 import { bearerToken } from './lib/authMiddleware';
 import {
@@ -70,6 +71,7 @@ app.get('/health', (_req: Request, res: Response) => {
   res.json({
     status: isShuttingDown() ? 'shutting_down' : 'ok',
     service: 'shark-poker-server',
+    commit: runningCommit(),
     connections: io.engine.clientsCount,
     time: new Date().toISOString(),
   });
