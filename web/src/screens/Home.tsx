@@ -176,6 +176,7 @@ export function Home(props: {
         </div>
       )}
 
+      <div className="hub-body">
       {tab === 'club' ? (
         <>
           <div className="hub-carousel" ref={carRef} onScroll={onCarouselScroll}>
@@ -235,6 +236,8 @@ export function Home(props: {
           <p className="hub-note">This area opens with a membership.</p>
         </div>
       )}
+
+      </div>
 
       <nav className="hub-nav">
         <button type="button" className={'hub-side' + (tab === 'club' ? ' on' : '')} onClick={() => setTab('club')}>
