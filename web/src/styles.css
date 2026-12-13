@@ -922,3 +922,299 @@ textarea.field { min-height: calc(72 * var(--u)); resize: vertical; }
 .chat-log p { margin: calc(4 * var(--u)) 0; }
 .emotes { display: flex; flex-wrap: wrap; gap: calc(6 * var(--u)); }
 .emotes button { background: var(--surface); border: 0; border-radius: 8px; padding: calc(6 * var(--u)) calc(8 * var(--u)); }
+
+/* ClubGG live table */
+.cg-table {
+  width: min(100vw, 430px);
+  height: 100dvh;
+  margin: 0 auto;
+  background: #111214;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  overflow: hidden;
+  color: #fff;
+}
+.cg-top {
+  height: 48px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  background: #111214;
+  z-index: 6;
+}
+.cg-icon {
+  width: 36px;
+  height: 32px;
+  border: 0;
+  background: transparent;
+  color: #f2f2f2;
+  display: grid;
+  place-items: center;
+  padding: 0;
+}
+.cg-status {
+  height: 34px;
+  min-width: 74px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(255,255,255,.85);
+  background: #1a1c1e;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  line-height: 1.05;
+}
+.cg-status b { font-weight: 500; font-size: 12px; font-variant-numeric: tabular-nums; }
+.cg-status span { font-weight: 400; font-size: 9px; color: #d7d7d7; }
+.cg-plus {
+  width: 46px;
+  height: 30px;
+  border-radius: 999px;
+  border: 1.5px solid #3a3a3a;
+  background: #2a2d2f;
+  color: #bdbdbd;
+  font-size: 20px;
+  font-weight: 400;
+  line-height: 1;
+}
+.cg-top .spacer { flex: 1; }
+.cg-stage { position: relative; flex: 1; min-height: 0; }
+.cg-fit {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 100%;
+  aspect-ratio: 100 / 142;
+  max-height: 100%;
+}
+.cg-table.acting .cg-stage { flex: 0 0 76%; }
+.cg-felt {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.cg-layer {
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+}
+.cg-pot {
+  left: 50%;
+  top: 28%;
+  transform: translate(-50%, -50%);
+  background: rgba(0,0,0,.36);
+  border-radius: 999px;
+  min-width: 92px;
+  text-align: center;
+  padding: 4px 14px 5px;
+}
+.cg-pot .lbl { font-size: 10px; font-weight: 400; color: rgba(255,255,255,.82); }
+.cg-pot .amt { color: #f4c430; font-weight: 700; font-size: 15px; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.cg-board {
+  left: 50%;
+  top: 47%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  gap: 3px;
+}
+.cg-chipstack {
+  left: 50%;
+  top: 60%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+}
+.cg-chipstack b { font-weight: 500; font-size: 12px; font-variant-numeric: tabular-nums; }
+.cg-feltinfo {
+  left: 50%;
+  top: 69%;
+  transform: translate(-50%, -50%);
+  text-align: center;
+  color: rgba(255,255,255,.42);
+  font-weight: 400;
+  font-size: 12px;
+  line-height: 1.35;
+  width: 70%;
+}
+.cg-seat {
+  position: absolute;
+  z-index: 3;
+  transform: translate(-50%, -46%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 92px;
+}
+.cg-ava {
+  width: 62px;
+  height: 62px;
+  border-radius: 50%;
+  border: 1.5px solid #e6e6e6;
+  position: relative;
+  background: #1b1b1b;
+  box-shadow: 0 2px 6px rgba(0,0,0,.45);
+  overflow: visible;
+}
+.cg-ava svg.cg-face { width: 100%; height: 100%; display: block; border-radius: 50%; }
+.cg-vpip {
+  position: absolute;
+  left: -4px;
+  bottom: 8px;
+  background: #0d0f10;
+  border: 1px solid rgba(255,255,255,.35);
+  color: #fff;
+  font-weight: 500;
+  font-size: 11px;
+  line-height: 14px;
+  min-width: 18px;
+  height: 16px;
+  text-align: center;
+  border-radius: 2px;
+  padding: 0 2px;
+  z-index: 4;
+}
+.cg-flag {
+  position: absolute;
+  right: -6px;
+  bottom: 6px;
+  width: 18px;
+  height: 12px;
+  border-radius: 2px;
+  overflow: hidden;
+  border: 1px solid rgba(255,255,255,.7);
+  z-index: 4;
+  box-shadow: 0 1px 2px rgba(0,0,0,.4);
+}
+.cg-flag svg { display: block; width: 100%; height: 100%; }
+.cg-plate {
+  margin-top: -6px;
+  background: linear-gradient(#2a2d2f, #181a1c);
+  border-radius: 4px;
+  min-width: 78px;
+  max-width: 108px;
+  padding: 3px 6px 4px;
+  text-align: center;
+  box-shadow: 0 2px 4px rgba(0,0,0,.5), inset 0 1px rgba(255,255,255,.08);
+  position: relative;
+  z-index: 3;
+}
+.cg-plate .nm {
+  font-weight: 500;
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cg-plate .st {
+  color: #4fc3f7;
+  font-weight: 700;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+.cg-hold {
+  display: flex;
+  margin-bottom: -16px;
+  z-index: 4;
+  position: relative;
+}
+.cg-hold.hero { margin-bottom: -22px; }
+.cg-hold .cg-card { margin: 0 -7px; }
+.cg-hold .cg-card:first-child { transform: rotate(-8deg); }
+.cg-hold.hero .cg-card:first-child { transform: rotate(-7deg); }
+.cg-hold .cg-card:last-child { transform: rotate(8deg); }
+.cg-card {
+  width: 34px;
+  height: 48px;
+  background: #fff;
+  border-radius: 4px;
+  position: relative;
+  box-shadow: 0 2px 4px rgba(0,0,0,.45);
+  flex: none;
+}
+.cg-card.bcard { width: 36px; height: 50px; border-radius: 4px; }
+.cg-card.hero { width: 40px; height: 56px; }
+.cg-card .rk {
+  position: absolute;
+  left: 7%;
+  top: 2%;
+  font-family: "Roboto Condensed", Roboto, sans-serif;
+  font-weight: 700;
+  font-size: 18px;
+  line-height: 1;
+}
+.cg-card.bcard .rk { font-size: 20px; }
+.cg-card .ps { position: absolute; left: 10%; top: 36%; font-size: 11px; line-height: 1; }
+.cg-card.bcard .ps { font-size: 13px; }
+.cg-card .pl { position: absolute; right: 4%; bottom: 0; font-size: 22px; line-height: 1; }
+.cg-card.bcard .pl { font-size: 24px; }
+.cg-card.back {
+  background:
+    repeating-linear-gradient(45deg, #c5c8cb 0 3px, #dfe2e4 3px 6px),
+    #cfd2d4;
+  border: 1px solid #fff;
+}
+.cg-dealer {
+  position: absolute;
+  z-index: 4;
+  width: 18px;
+  height: 18px;
+  margin-left: -9px;
+  margin-top: -9px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #fff1a8, #f0c84a 42%, #b8860b 78%);
+  color: #5b3a00;
+  font-weight: 700;
+  font-size: 11px;
+  display: grid;
+  place-items: center;
+  border: 1px solid #6a4a10;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.7), 0 1px 2px rgba(0,0,0,.45);
+}
+.cg-take {
+  width: 68px;
+  height: 68px;
+  border-radius: 50%;
+  background: #16191b;
+  border: 1.5px solid #fff;
+  color: #fff;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  box-shadow: 0 2px 6px rgba(0,0,0,.45);
+  transform: translate(-50%, -50%);
+  position: absolute;
+}
+.cg-take .chevs { font-size: 12px; line-height: .75; font-weight: 700; }
+.cg-take em { font-style: normal; font-weight: 500; font-size: 9px; margin-top: 2px; }
+.cg-table .actions {
+  position: relative;
+  left: auto;
+  right: auto;
+  bottom: auto;
+  flex: none;
+  background: #111214;
+  padding-bottom: 8px;
+}
+/* Fit the full action bar (4 raise presets) inside a 390x844 viewport. */
+.cg-table .actions {
+  padding-top: calc(4 * var(--u));
+  padding-bottom: max(2px, env(safe-area-inset-bottom));
+}
+.cg-table .action-col { gap: calc(4 * var(--u)); }
+.cg-table .presets { gap: calc(3 * var(--u)); }
+.cg-table .preset { height: calc(32 * var(--u)); }
+.cg-table .action-btn { height: calc(44 * var(--u)); }
+.cg-err { position: absolute; left: 8px; right: 8px; top: 8px; text-align: center; z-index: 5; background: rgba(0,0,0,.55); border-radius: 8px; }
