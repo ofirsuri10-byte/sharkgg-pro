@@ -1550,7 +1550,8 @@ img, svg { -webkit-user-drag: none; }
 
 /* 2. Club info block */
 .lb-info { background: #000; padding: 16px; display: flex; gap: 14px; align-items: flex-start; }
-.lb-logo-col { flex: none; width: 80px; display: flex; flex-direction: column; align-items: center; }
+/* Column grows past the 80px logo only if the level badge needs it, so the badge (and its hexagon) never leaves the screen. */
+.lb-logo-col { flex: none; min-width: 80px; display: flex; flex-direction: column; align-items: flex-start; }
 .lb-logo {
   position: relative; width: 80px; height: 80px; border-radius: 12px;
   background: linear-gradient(180deg, #0b6b1e, #1fae3b);
@@ -1569,7 +1570,7 @@ img, svg { -webkit-user-drag: none; }
 }
 .lb-pen-logo { position: absolute; top: -7px; right: -7px; z-index: 1; }
 .lb-level {
-  position: relative; margin-top: 10px; height: 24px; min-width: 86px;
+  position: relative; margin: 10px 0 0 9px; height: 24px; min-width: 71px;
   padding: 0 10px 0 22px; border-radius: 12px; background: #2a2b2f;
   display: flex; align-items: center; justify-content: center;
   color: #fff; font-size: 12px; font-weight: 700; white-space: nowrap;
@@ -1587,8 +1588,9 @@ img, svg { -webkit-user-drag: none; }
 }
 .lb-counts { display: flex; gap: 16px; color: #8e9299; font-size: 13px; height: 18px; align-items: center; }
 .lb-counts b { color: #fff; font-weight: 500; margin-left: 4px; }
+/* ClubGG: compact pill that hugs the chip icon + balance. */
 .lb-bal {
-  width: 170px; max-width: 100%; height: 28px; border-radius: 16px; background: #1e1f22;
+  align-self: flex-start; width: auto; max-width: 100%; height: 28px; border-radius: 16px; background: #1e1f22;
   display: flex; align-items: center; gap: 8px; padding: 0 12px 0 5px;
   color: #fff; font-size: 14px; font-weight: 500;
 }
