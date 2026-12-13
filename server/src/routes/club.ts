@@ -1,5 +1,6 @@
 import { Router, type Request, type Response } from 'express';
 
+import { clientIpFrom } from '../lib/clientIp';
 import { config } from '../lib/config';
 import { requireAuth } from '../lib/authMiddleware';
 import {
@@ -355,6 +356,16 @@ clubRouter.post('/:clubId/tables', async (req, res) => {
       boards: body.boards,
       autoStartPlayers: body.autoStartPlayers,
       title: body.title,
+      // Sprint 04: Advanced Options + Table Policies.
+      isPrivate: body.isPrivate,
+      hiLo: body.hiLo,
+      evCashout: body.evCashout,
+      recurring: body.recurring,
+      noTurnNoShow: body.noTurnNoShow,
+      buyInAuth: body.buyInAuth,
+      callTimeMinutes: body.callTimeMinutes,
+      noRatholeHours: body.noRatholeHours,
+      restrictions: body.restrictions,
     });
     res.status(201).json(table);
   } catch (err) {
@@ -405,6 +416,8 @@ clubRouter.post('/:clubId/tables/:tableId/sit', async (req, res) => {
       req.auth!.nickname,
       seatIndex,
       parseCents(body.buyInCents),
+      // `req.ip` already applies trust proxy; only normalise it ("::ffff:" prefix).
+      clientIpFrom(req.ip ?? req.socket.remoteAddress, undefined, null),
     );
     res.status(200).json({
       ...result,
