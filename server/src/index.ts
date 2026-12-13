@@ -19,6 +19,7 @@ import { agentRouter } from './routes/agent';
 import { authRouter } from './routes/auth';
 import { cashierRouter } from './routes/cashier';
 import { clubRouter } from './routes/club';
+import { clubLogoRouter } from './routes/clubLogo';
 import { devToolsRouter } from './routes/devTools';
 import { handsRouter } from './routes/hands';
 import { tablesRouter } from './routes/tables';
@@ -77,6 +78,8 @@ app.get('/health', (_req: Request, res: Response) => {
 // REST API.
 app.use('/api/auth', authRouter);
 app.use('/api/users', userRouter);
+// Public logo images first: clubRouter requires auth for everything it serves.
+app.use('/api/clubs', clubLogoRouter);
 app.use('/api/clubs', clubRouter);
 app.use('/api/clubs', cashierRouter);
 app.use('/api', agentRouter);

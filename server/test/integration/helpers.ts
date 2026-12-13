@@ -106,6 +106,8 @@ export function tokenFor(user: User): string {
 }
 
 export interface HttpHarness {
+  /** Absolute URL of the mount prefix, for raw `fetch` calls (multipart, binary). */
+  base: string;
   call: (method: string, path: string, user?: User, body?: unknown) => Promise<{ status: number; body: any }>;
   close: () => Promise<void>;
 }
@@ -124,6 +126,7 @@ export async function startApi(mounts: [string, Router][], prefix = ''): Promise
   await new Promise<void>((resolve) => server.once('listening', resolve));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}${prefix}`;
   return {
+    base,
     async call(method, path, user, body) {
       const res = await fetch(`${base}${path}`, {
         method,

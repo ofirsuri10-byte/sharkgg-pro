@@ -93,7 +93,7 @@ import { acceptSingleImage } from '../lib/upload';
  *   POST /api/clubs/:clubId/tables  { ...config } -> TableView  (OWNER or MASTER; 403 otherwise)
  *   POST /api/clubs/:clubId/tables/:tableId/kick  { userId } -> KickResult  (OWNER/ADMIN; between hands only — 409 mid-hand; 404 if not seated; works for mock-* bots)
  *   GET  /api/clubs/:clubId/players/:userId/stats -> PlayerStatsDto  (any member/ADMIN, 403 otherwise; 402 { code: ENTITLEMENT_REQUIRED, feature: PLAYER_STATS } without the sub; stub: true until hand history exists)
- *   POST   /api/clubs/:clubId/logo   (multipart: logo=<image>)   -> { clubId, logoUri, provider }  (OWNER/ADMIN)
+ *   POST   /api/clubs/:clubId/logo   (multipart: logo=<image>)   -> { clubId, logoUri, provider: "database" }  (OWNER/ADMIN; GET is public, see routes/clubLogo.ts)
  *   GET    /api/clubs/:clubId/members                            -> ClubMemberView[]                (OWNER/AGENT/ADMIN)
  *   POST   /api/clubs/:clubId/members/requests  { message?, referrerCode? } -> MembershipRequestView   (any user; status APPROVED if the club auto-accepts)
  *   GET    /api/clubs/:clubId/members/requests                   -> MembershipRequestView[] (pending) (OWNER/ADMIN)

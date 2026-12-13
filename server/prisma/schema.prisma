@@ -267,6 +267,20 @@ model Club {
 
   @@index([ownerId])
   @@index([level])
+  /// Logo image bytes, stored in Postgres so they survive redeploys.
+  logoImage           ClubLogoImage?
+}
+
+/// Club logo image stored in the database (served by GET /api/clubs/:clubId/logo).
+/// Render's disk is wiped on every deploy, so logos live here instead.
+model ClubLogoImage {
+  clubId      String   @id
+  club        Club     @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  contentType String
+  data        Bytes
+  updatedAt   DateTime @updatedAt
+
+  @@map("club_logo_images")
 }
 
 /// Reference data for the 7 club subscription levels — deliberately a table,
