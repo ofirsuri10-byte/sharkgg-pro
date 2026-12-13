@@ -57,6 +57,7 @@ import { prisma } from '../lib/prisma';
 import { creditCashOut } from '../services/BankrollService';
 import { generateClubDisplayId } from '../services/ClubService';
 import { TableActionError } from '../services/errors';
+import { tableMoneyFromWholeChips } from '../services/TableService';
 
 const c = (s: string): Card => ({ rank: s[0] as Card['rank'], suit: s[1] as Card['suit'] });
 const cards = (s: string): Card[] => s.split(' ').map(c);
@@ -457,13 +458,9 @@ async function walletChecks(): Promise<void> {
     data: {
       clubId: club.id,
       gameType: 'NLH',
-      smallBlind: 1,
-      bigBlind: 2,
+      ...tableMoneyFromWholeChips({ smallBlind: 1, bigBlind: 2, buyInMin: 40, buyInMax: 800, fee: 5, feeCap: 0 }),
       maxPlayers: 6,
-      buyInMin: 40,
-      buyInMax: 800,
       actionTime: 30,
-      fee: 5,
     },
   });
 

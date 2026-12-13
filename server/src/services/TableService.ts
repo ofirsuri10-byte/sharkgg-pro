@@ -7,6 +7,7 @@ import {
 } from '@prisma/client';
 
 import { prisma } from '../lib/prisma';
+import { centsFromDb, centsToChipAmount, parseCents } from '../poker/money';
 import { maxPlayersForDeck } from '../poker/PokerTable';
 import { type ClubActor, assertClubOwnerOrAdmin } from './clubAuth';
 import {
@@ -116,8 +117,21 @@ const MAX_TABLES_PER_CLUB = 100;
 /** `buyInMax` may not exceed this many big blinds (sanity cap on deep stacks). */
 const MAX_BUY_IN_BB = 1000;
 
-/** Rake `fee` is a whole-number percentage. */
+/** Legacy rake `fee` input is a whole-number percentage. */
 const MAX_FEE_PERCENT = 100;
+/** Rake in basis points: 10000 = 100%. */
+const MAX_FEE_BPS = 10_000;
+/** Ante may not exceed this many big blinds. */
+const MAX_ANTE_BB = 10;
+/** Largest cents value we accept for any table money setting (fits a JS safe integer and BIGINT). */
+const MAX_TABLE_CENTS = Number.MAX_SAFE_INTEGER;
+
+/** Game modes the engine really plays. Others are rejected until they exist. */
+export const SUPPORTED_GAME_MODES = ['REGULAR'] as const;
+/** Boards per hand the engine really deals. */
+export const SUPPORTED_BOARDS = [1] as const;
+/** Longest table title (ClubGG). */
+export const MAX_TITLE_LENGTH = 30;
 
 /** Boolean advanced-config flags, all defaulting to `false`. */
 const TABLE_FLAGS = [
@@ -136,10 +150,14 @@ type TableFlag = (typeof TABLE_FLAGS)[number];
 
 /** Advanced ("commercial standard") table options — all optional on input. */
 export interface AdvancedTableConfig {
-  /** Rake percentage, whole number 0–100. Default 0. */
+  /** LEGACY: rake percentage, whole number 0–100. Use `feeBps`. */
   fee?: number;
-  /** Max rake per hand in chips; 0 = uncapped. Default 0. */
+  /** LEGACY: max rake per hand in whole chips; 0 = uncapped. Use `feeCapCents`. */
   feeCap?: number;
+  /** Rake in basis points (500 = 5%, 50 = 0.5%), 0–10000. Default 0. */
+  feeBps?: unknown;
+  /** Max rake per hand in cents; 0 = uncapped. Default 0. */
+  feeCapCents?: unknown;
   timeBank?: boolean;
   isBadBeat?: boolean;
   straddle?: boolean;
@@ -148,33 +166,53 @@ export interface AdvancedTableConfig {
   insurance?: boolean;
 }
 
+/**
+ * Money can be given two ways — never mixed in one request:
+ *   - cents (preferred): `smallBlindCents`, `bigBlindCents`, `buyInMinCents`,
+ *     `buyInMaxCents`, `feeBps`, `feeCapCents`, `anteCents`;
+ *   - LEGACY whole chips: `smallBlind`, `bigBlind`, `buyInMin`, `buyInMax`,
+ *     `fee` (whole %), `feeCap` — converted exactly (×100).
+ */
 export interface CreateTableInput extends AdvancedTableConfig {
   gameType: GameType | string;
-  smallBlind: number;
-  bigBlind: number;
+  smallBlind?: number;
+  bigBlind?: number;
   maxPlayers: number;
-  buyInMin: number;
-  buyInMax: number;
+  buyInMin?: number;
+  buyInMax?: number;
   actionTime: number;
+  smallBlindCents?: unknown;
+  bigBlindCents?: unknown;
+  buyInMinCents?: unknown;
+  buyInMaxCents?: unknown;
+  /** Ante per player in cents (cents mode only). Default 0. */
+  anteCents?: unknown;
+  /** "REGULAR" (default). Other modes are rejected until the engine plays them. */
+  gameMode?: unknown;
+  /** 1 (default). Double board is rejected until the engine deals it. */
+  boards?: unknown;
+  /** Players needed before dealing: 2..maxPlayers. Default 2. */
+  autoStartPlayers?: unknown;
+  /** Table name, up to 30 characters. Default "". */
+  title?: unknown;
   /** "" | AOF | SHORT | SNG | MTT. Omitted = regular cash table. */
   variant?: unknown;
   pinned?: unknown;
   minVpip?: unknown;
 }
 
-export interface TableView {
+/**
+ * A table as the API returns it. Money is exact integer cents (`*Cents`) and
+ * basis points (`feeBps`); the chip / percent fields next to them are
+ * display-only copies for older clients (`centsToChipAmount`) — never compute with them.
+ */
+export interface TableView extends TableMoneyView, TableFormView {
   id: string;
   clubId: string;
   gameType: GameType;
-  smallBlind: number;
-  bigBlind: number;
   maxPlayers: number;
-  buyInMin: number;
-  buyInMax: number;
   actionTime: number;
   // Advanced configuration.
-  fee: number;
-  feeCap: number;
   timeBank: boolean;
   isBadBeat: boolean;
   straddle: boolean;
@@ -252,14 +290,26 @@ export async function createTable(
       data: {
         clubId,
         gameType: config.gameType,
-        smallBlind: config.smallBlind,
-        bigBlind: config.bigBlind,
+        smallBlindCents: BigInt(config.smallBlindCents),
+        bigBlindCents: BigInt(config.bigBlindCents),
+        buyInMinCents: BigInt(config.buyInMinCents),
+        buyInMaxCents: BigInt(config.buyInMaxCents),
+        feeBps: config.feeBps,
+        feeCapCents: BigInt(config.feeCapCents),
+        anteCents: BigInt(config.anteCents),
+        // Legacy whole-chip copies: only when exact, else NULL (never rounded).
+        smallBlind: legacyChips(config.smallBlindCents),
+        bigBlind: legacyChips(config.bigBlindCents),
+        buyInMin: legacyChips(config.buyInMinCents),
+        buyInMax: legacyChips(config.buyInMaxCents),
+        fee: config.feeBps % 100 === 0 ? config.feeBps / 100 : null,
+        feeCap: legacyChips(config.feeCapCents),
         maxPlayers: config.maxPlayers,
-        buyInMin: config.buyInMin,
-        buyInMax: config.buyInMax,
         actionTime: config.actionTime,
-        fee: config.fee,
-        feeCap: config.feeCap,
+        gameMode: config.gameMode,
+        boards: config.boards,
+        autoStartPlayers: config.autoStartPlayers,
+        title: config.title,
         timeBank: config.timeBank,
         isBadBeat: config.isBadBeat,
         straddle: config.straddle,
@@ -379,14 +429,19 @@ export async function assertCanKickFromTable(
 
 interface ValidTableConfig {
   gameType: GameType;
-  smallBlind: number;
-  bigBlind: number;
+  smallBlindCents: number;
+  bigBlindCents: number;
   maxPlayers: number;
-  buyInMin: number;
-  buyInMax: number;
+  buyInMinCents: number;
+  buyInMaxCents: number;
   actionTime: number;
-  fee: number;
-  feeCap: number;
+  feeBps: number;
+  feeCapCents: number;
+  anteCents: number;
+  gameMode: string;
+  boards: number;
+  autoStartPlayers: number;
+  title: string;
   timeBank: boolean;
   isBadBeat: boolean;
   straddle: boolean;
@@ -407,14 +462,12 @@ export function assertValidTableConfig(
   }
 
   const gameType = parseGameType(input.gameType);
-  const smallBlind = parsePositiveInt(input.smallBlind, 'smallBlind');
-  const bigBlind = parsePositiveInt(input.bigBlind, 'bigBlind');
+  const money = parseTableMoney(input);
+  const { smallBlindCents, bigBlindCents, buyInMinCents, buyInMaxCents, feeBps, feeCapCents, anteCents } = money;
   const maxPlayers = parsePositiveInt(input.maxPlayers, 'maxPlayers');
-  const buyInMin = parsePositiveInt(input.buyInMin, 'buyInMin');
-  const buyInMax = parsePositiveInt(input.buyInMax, 'buyInMax');
   const actionTime = parsePositiveInt(input.actionTime, 'actionTime');
 
-  if (bigBlind < smallBlind) {
+  if (bigBlindCents < smallBlindCents) {
     throw new ValidationError('smallBlind cannot be greater than bigBlind');
   }
   if (maxPlayers < MIN_MAX_PLAYERS) {
@@ -436,16 +489,19 @@ export function assertValidTableConfig(
       `maxPlayers for ${gameType} must be one of ${allowedSeats.join(', ')}`,
     );
   }
-  if (buyInMax < buyInMin) {
+  if (buyInMaxCents < buyInMinCents) {
     throw new ValidationError('buyInMin cannot be greater than buyInMax');
   }
-  if (buyInMin < bigBlind) {
+  if (buyInMinCents < bigBlindCents) {
     throw new ValidationError('buyInMin must be at least one big blind');
   }
-  if (buyInMax > bigBlind * MAX_BUY_IN_BB) {
+  if (buyInMaxCents > bigBlindCents * MAX_BUY_IN_BB) {
     throw new ValidationError(
       `buyInMax cannot exceed ${MAX_BUY_IN_BB} big blinds`,
     );
+  }
+  if (anteCents > bigBlindCents * MAX_ANTE_BB) {
+    throw new ValidationError(`ante cannot exceed ${MAX_ANTE_BB} big blinds`);
   }
   if (actionTime < MIN_ACTION_TIME || actionTime > MAX_ACTION_TIME) {
     throw new ValidationError(
@@ -453,9 +509,21 @@ export function assertValidTableConfig(
     );
   }
 
-  // ---- Advanced configuration ----
-  const fee = parseOptionalIntInRange(input.fee, 'fee', 0, MAX_FEE_PERCENT);
-  const feeCap = parseOptionalIntInRange(input.feeCap, 'feeCap', 0, INT4_MAX);
+  // ---- ClubGG form fields ----
+  const gameMode = input.gameMode == null || input.gameMode === '' ? 'REGULAR' : input.gameMode;
+  if (typeof gameMode !== 'string' || !(SUPPORTED_GAME_MODES as readonly string[]).includes(gameMode)) {
+    throw new ValidationError(`gameMode ${String(gameMode)} is not supported yet; use REGULAR`);
+  }
+  const boards = parseOptionalIntInRange(input.boards, 'boards', 1, 2);
+  if (!(SUPPORTED_BOARDS as readonly number[]).includes(boards)) {
+    throw new ValidationError('double board is not supported yet; boards must be 1');
+  }
+  const autoStartPlayers =
+    input.autoStartPlayers == null || input.autoStartPlayers === ''
+      ? 2
+      : parseOptionalIntInRange(input.autoStartPlayers, 'autoStartPlayers', 2, maxPlayers);
+  const title = parseTitle(input.title);
+
   const flags = {} as Record<TableFlag, boolean>;
   for (const flag of TABLE_FLAGS) {
     flags[flag] = parseOptionalBoolean(input[flag], flag);
@@ -463,16 +531,130 @@ export function assertValidTableConfig(
 
   return {
     gameType,
-    smallBlind,
-    bigBlind,
+    smallBlindCents,
+    bigBlindCents,
     maxPlayers,
-    buyInMin,
-    buyInMax,
+    buyInMinCents,
+    buyInMaxCents,
     actionTime,
-    fee,
-    feeCap,
+    feeBps,
+    feeCapCents,
+    anteCents,
+    gameMode,
+    boards,
+    autoStartPlayers,
+    title,
     ...flags,
   };
+}
+
+const CENTS_FIELDS = ['smallBlindCents', 'bigBlindCents', 'buyInMinCents', 'buyInMaxCents', 'feeBps', 'feeCapCents', 'anteCents'] as const;
+const LEGACY_MONEY_FIELDS = ['smallBlind', 'bigBlind', 'buyInMin', 'buyInMax', 'fee', 'feeCap'] as const;
+
+interface TableMoney {
+  smallBlindCents: number;
+  bigBlindCents: number;
+  buyInMinCents: number;
+  buyInMaxCents: number;
+  feeBps: number;
+  feeCapCents: number;
+  anteCents: number;
+}
+
+/**
+ * The table's money settings in exact integer cents / basis points. Either
+ * all-cents input, or legacy whole-chip input converted exactly (×100) —
+ * never both, never rounded.
+ */
+export function parseTableMoney(input: CreateTableInput): TableMoney {
+  const has = (k: string) => (input as unknown as Record<string, unknown>)[k] !== undefined;
+  const centsMode = CENTS_FIELDS.some(has);
+  if (centsMode && LEGACY_MONEY_FIELDS.some(has)) {
+    throw new ValidationError('send table money either in cents (…Cents, feeBps) or in legacy whole chips, not both');
+  }
+  if (centsMode) {
+    return {
+      smallBlindCents: parseCentsField(input.smallBlindCents, 'smallBlindCents', 1),
+      bigBlindCents: parseCentsField(input.bigBlindCents, 'bigBlindCents', 1),
+      buyInMinCents: parseCentsField(input.buyInMinCents, 'buyInMinCents', 1),
+      buyInMaxCents: parseCentsField(input.buyInMaxCents, 'buyInMaxCents', 1),
+      feeBps: parseOptionalIntInRange(input.feeBps, 'feeBps', 0, MAX_FEE_BPS),
+      feeCapCents: input.feeCapCents == null || input.feeCapCents === '' ? 0 : parseCentsField(input.feeCapCents, 'feeCapCents', 0),
+      anteCents: input.anteCents == null || input.anteCents === '' ? 0 : parseCentsField(input.anteCents, 'anteCents', 0),
+    };
+  }
+  return {
+    smallBlindCents: parsePositiveInt(input.smallBlind, 'smallBlind') * 100,
+    bigBlindCents: parsePositiveInt(input.bigBlind, 'bigBlind') * 100,
+    buyInMinCents: parsePositiveInt(input.buyInMin, 'buyInMin') * 100,
+    buyInMaxCents: parsePositiveInt(input.buyInMax, 'buyInMax') * 100,
+    feeBps: parseOptionalIntInRange(input.fee, 'fee', 0, MAX_FEE_PERCENT) * 100,
+    feeCapCents: parseOptionalIntInRange(input.feeCap, 'feeCap', 0, INT4_MAX) * 100,
+    anteCents: 0,
+  };
+}
+
+/** Optional table title: trimmed, at most 30 characters, no control characters. */
+function parseTitle(value: unknown): string {
+  if (value == null) return '';
+  if (typeof value !== 'string') throw new ValidationError('title must be text');
+  const t = value.trim();
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f\u007f]/.test(t)) throw new ValidationError('title contains invalid characters');
+  if ([...t].length > MAX_TITLE_LENGTH) throw new ValidationError(`title can be at most ${MAX_TITLE_LENGTH} characters`);
+  return t;
+}
+
+/** Required whole number of cents ≥ `min` (JSON number or all-digits string). */
+function parseCentsField(value: unknown, field: string, min: number): number {
+  const n = parseCents(value);
+  if (n === null || n < min || n > MAX_TABLE_CENTS) {
+    throw new ValidationError(`${field} must be a whole number of cents${min > 0 ? ' above 0' : ''}`);
+  }
+  return n;
+}
+
+/** Column values from `tableMoneyFromWholeChips` (typed for a full create; partial input returns fewer keys). */
+export interface WholeChipTableMoney {
+  smallBlind: number; bigBlind: number; buyInMin: number; buyInMax: number; fee?: number; feeCap?: number;
+  smallBlindCents: bigint; bigBlindCents: bigint; buyInMinCents: bigint; buyInMaxCents: bigint; feeBps: number; feeCapCents: bigint;
+}
+
+/**
+ * Prisma column values for table money given in whole chips (seeds, scripts):
+ * each legacy column plus its exact cents twin (×100, fee % → bps). Only the
+ * keys passed in are returned, so it also fits partial updates (a create must
+ * pass `fee` and `feeCap` too — 0 means no rake / uncapped).
+ */
+export function tableMoneyFromWholeChips(chips: {
+  smallBlind?: number;
+  bigBlind?: number;
+  buyInMin?: number;
+  buyInMax?: number;
+  fee?: number;
+  feeCap?: number;
+}): WholeChipTableMoney {
+  const out: Record<string, number | bigint> = {};
+  const whole = (n: number, k: string) => {
+    if (!Number.isSafeInteger(n) || n < 0) throw new Error(`${k} must be a whole number of chips, got ${n}`);
+    return n;
+  };
+  for (const k of ['smallBlind', 'bigBlind', 'buyInMin', 'buyInMax', 'feeCap'] as const) {
+    const v = chips[k];
+    if (v === undefined) continue;
+    out[k] = whole(v, k);
+    out[`${k}Cents`] = BigInt(v) * 100n;
+  }
+  if (chips.fee !== undefined) {
+    out.fee = whole(chips.fee, 'fee');
+    out.feeBps = chips.fee * 100;
+  }
+  return out as unknown as WholeChipTableMoney;
+}
+
+/** Legacy whole-chip copy of a cents value, or null when it isn't a whole chip. */
+function legacyChips(cents: number): number | null {
+  return cents % 100 === 0 && cents / 100 <= INT4_MAX ? cents / 100 : null;
 }
 
 function parseGameType(value: unknown): GameType {
@@ -549,14 +731,10 @@ function toTableView(table: Table): TableView {
     id: table.id,
     clubId: table.clubId,
     gameType: table.gameType,
-    smallBlind: table.smallBlind,
-    bigBlind: table.bigBlind,
+    ...tableMoneyView(table),
+    ...tableFormView(table),
     maxPlayers: table.maxPlayers,
-    buyInMin: table.buyInMin,
-    buyInMax: table.buyInMax,
     actionTime: table.actionTime,
-    fee: table.fee,
-    feeCap: table.feeCap,
     timeBank: table.timeBank,
     isBadBeat: table.isBadBeat,
     straddle: table.straddle,
@@ -565,5 +743,68 @@ function toTableView(table: Table): TableView {
     insurance: table.insurance,
     status: table.status,
     createdAt: table.createdAt.toISOString(),
+  };
+}
+
+/** Money fields of a table row as the API returns them. */
+export interface TableMoneyView {
+  smallBlindCents: number;
+  bigBlindCents: number;
+  buyInMinCents: number;
+  buyInMaxCents: number;
+  feeBps: number;
+  feeCapCents: number;
+  anteCents: number;
+  /** Display-only chip copies (e.g. 0.02) for older clients. */
+  smallBlind: number;
+  bigBlind: number;
+  buyInMin: number;
+  buyInMax: number;
+  feeCap: number;
+  /** Display-only percent (e.g. 2.5). */
+  fee: number;
+}
+
+type TableMoneyRow = Pick<Table, 'smallBlindCents' | 'bigBlindCents' | 'buyInMinCents' | 'buyInMaxCents' | 'feeBps' | 'feeCapCents' | 'anteCents'>;
+
+export function tableMoneyView(row: TableMoneyRow): TableMoneyView {
+  const sb = centsFromDb(row.smallBlindCents);
+  const bb = centsFromDb(row.bigBlindCents);
+  const min = centsFromDb(row.buyInMinCents);
+  const max = centsFromDb(row.buyInMaxCents);
+  const cap = centsFromDb(row.feeCapCents);
+  return {
+    smallBlindCents: sb,
+    bigBlindCents: bb,
+    buyInMinCents: min,
+    buyInMaxCents: max,
+    feeBps: row.feeBps,
+    feeCapCents: cap,
+    anteCents: centsFromDb(row.anteCents),
+    smallBlind: centsToChipAmount(sb),
+    bigBlind: centsToChipAmount(bb),
+    buyInMin: centsToChipAmount(min),
+    buyInMax: centsToChipAmount(max),
+    feeCap: centsToChipAmount(cap),
+    fee: row.feeBps / 100,
+  };
+}
+
+/** The ClubGG form fields of a table row. */
+export interface TableFormView {
+  gameMode: string;
+  boards: number;
+  autoStartPlayers: number;
+  title: string;
+}
+
+type TableFormRow = Pick<Table, keyof TableFormView>;
+
+export function tableFormView(row: TableFormRow): TableFormView {
+  return {
+    gameMode: row.gameMode,
+    boards: row.boards,
+    autoStartPlayers: row.autoStartPlayers,
+    title: row.title,
   };
 }

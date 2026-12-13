@@ -13,7 +13,6 @@ import {
   clampQueuedRebuy,
   fitsUnderTableMax,
   centsToChipAmount,
-  chipsToCents,
   decideMockAction,
   formatCents,
   parseCents,
@@ -402,14 +401,16 @@ async function getOrCreateLiveTable(tableId: string): Promise<LiveTable> {
       id: true,
       clubId: true,
       gameType: true,
-      smallBlind: true,
-      bigBlind: true,
+      // Money in exact cents / basis points (Sprint 29). The legacy whole-chip
+      // columns are never read for play.
+      smallBlindCents: true,
+      bigBlindCents: true,
+      buyInMinCents: true,
+      buyInMaxCents: true,
+      feeBps: true,
+      feeCapCents: true,
       maxPlayers: true,
-      buyInMin: true,
-      buyInMax: true,
       actionTime: true,
-      fee: true,
-      feeCap: true,
       status: true,
       deletedAt: true,
     },
@@ -454,11 +455,11 @@ async function getOrCreateLiveTable(tableId: string): Promise<LiveTable> {
       ACTION_TIME_MIN_SEC,
       ACTION_TIME_MAX_SEC,
     ),
-    buyInMin: chipsToCents(row.buyInMin),
-    buyInMax: chipsToCents(row.buyInMax),
+    buyInMin: centsFromDb(row.buyInMinCents),
+    buyInMax: centsFromDb(row.buyInMaxCents),
     closing: false,
     gameType: row.gameType,
-    tableName: `${row.gameType} ${row.smallBlind}/${row.bigBlind}`,
+    tableName: `${row.gameType} ${formatBlind(centsFromDb(row.smallBlindCents))}/${formatBlind(centsFromDb(row.bigBlindCents))}`,
     handNicknames: new Map(),
     autoRebuy: new Map(),
     away: new Set(),
@@ -478,17 +479,17 @@ async function getOrCreateLiveTable(tableId: string): Promise<LiveTable> {
       tableId: row.id,
       // Server-timed showdown/runout beats — see SHOWDOWN_REVEAL_MS & co.
       pacedRunout: true,
-      smallBlind: chipsToCents(row.smallBlind),
-      bigBlind: chipsToCents(row.bigBlind),
+      smallBlind: centsFromDb(row.smallBlindCents),
+      bigBlind: centsFromDb(row.bigBlindCents),
       maxSeats,
       // Drives both dealing (hole cards per player) and, for Omaha, showdown
       // evaluation rules — see `PokerTableConfig.holeCardsPerPlayer`.
       holeCardsPerPlayer,
-      // `Table.fee` / `Table.feeCap` (Sprint 10) now actually drive rake.
-      // `feeCap` is always passed — a real row's `0` means uncapped, never
+      // `Table.feeBps` / `Table.feeCapCents` drive rake.
+      // The cap is always passed — a real row's `0` means uncapped, never
       // "not configured" (see `PokerTableConfig.rakeCap`).
-      rakePercent: row.fee,
-      rakeCap: chipsToCents(row.feeCap),
+      rakePercent: row.feeBps / 100,
+      rakeCap: centsFromDb(row.feeCapCents),
     }),
   };
   live.table.handNumber = handNumberSeed;
@@ -3533,4 +3534,9 @@ export function _resetLiveTables(): void {
   avatarByUserId.clear();
   mockStyleByUserId.clear();
   tableChat.clearAll();
+}
+
+/** Blind cents for display names: 200 → "2", 2 → "0.02". Display only. */
+function formatBlind(cents: number): string {
+  return cents % 100 === 0 ? String(cents / 100) : formatCents(cents);
 }

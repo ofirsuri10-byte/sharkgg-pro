@@ -6,7 +6,7 @@ import {
 } from '@prisma/client';
 
 import { prisma } from '../lib/prisma';
-import { centsFromDb, formatCents } from '../poker/money';
+import { centsFromDb, centsToChipAmount, formatCents } from '../poker/money';
 import {
   assertClubStaffOrAdmin,
   clubRoleAtLeast,
@@ -268,9 +268,10 @@ export interface AgentAnalytics {
 
 export interface AgentAnalyticsSession {
   tableId: string;
-  /** `"<smallBlind>/<bigBlind>"`, e.g. `"100/200"`. */
+  /** `"<smallBlind>/<bigBlind>"` in chips, e.g. `"1/2"` or `"0.01/0.02"`. Display only. */
   blinds: string;
-  buyIn: { min: number; max: number };
+  /** Display-only chip amounts; exact values in `minCents` / `maxCents`. */
+  buyIn: { min: number; max: number; minCents: number; maxCents: number };
   /**
    * Time between this downline's earliest and latest recorded rake-generating
    * hand at this table in the period, in whole minutes — the closest thing to
@@ -599,7 +600,7 @@ async function getTableSessions(
   const tableIds = grouped.map((g) => g.tableId).filter((id): id is string => id !== null);
   const tables = await prisma.table.findMany({
     where: { id: { in: tableIds } },
-    select: { id: true, smallBlind: true, bigBlind: true, buyInMin: true, buyInMax: true },
+    select: { id: true, smallBlindCents: true, bigBlindCents: true, buyInMinCents: true, buyInMaxCents: true },
   });
   const tableById = new Map(tables.map((t) => [t.id, t]));
 
@@ -618,8 +619,13 @@ async function getTableSessions(
 
     sessions.push({
       tableId: g.tableId,
-      blinds: `${table.smallBlind}/${table.bigBlind}`,
-      buyIn: { min: table.buyInMin, max: table.buyInMax },
+      blinds: `${chipText(centsFromDb(table.smallBlindCents))}/${chipText(centsFromDb(table.bigBlindCents))}`,
+      buyIn: {
+        min: centsToChipAmount(centsFromDb(table.buyInMinCents)),
+        max: centsToChipAmount(centsFromDb(table.buyInMaxCents)),
+        minCents: centsFromDb(table.buyInMinCents),
+        maxCents: centsFromDb(table.buyInMaxCents),
+      },
       durationMinutes,
       fee: formatCents(centsFromDb(g._sum.rakeGeneratedCents)),
       feeCents: centsFromDb(g._sum.rakeGeneratedCents),
@@ -650,4 +656,9 @@ function normalizePeriod(
     throw new ValidationError('startDate must be on or before endDate');
   }
   return [hasStart ? start! : null, hasEnd ? end! : null];
+}
+
+/** 200 → "2", 2 → "0.02". Display only. */
+function chipText(cents: number): string {
+  return cents % 100 === 0 ? String(cents / 100) : formatCents(cents);
 }

@@ -8,6 +8,7 @@ import {
 
 import { prisma } from '../lib/prisma';
 import { chipsToCents } from '../poker/money';
+import { tableMoneyFromWholeChips } from '../services/TableService';
 
 /**
  * seedGenesis — bootstrap the platform.
@@ -87,11 +88,8 @@ async function main(): Promise<void> {
       id: TABLE_ID,
       clubId: club.id,
       gameType: GameType.NLH,
-      smallBlind: 50,
-      bigBlind: 100,
+      ...tableMoneyFromWholeChips({ smallBlind: 50, bigBlind: 100, buyInMin: 4_000, buyInMax: 20_000, fee: 0, feeCap: 0 }),
       maxPlayers: 6,
-      buyInMin: 4_000,
-      buyInMax: 20_000,
       actionTime: 30,
       status: TableStatus.ACTIVE,
     },

@@ -5,6 +5,7 @@ import { ClubRole, EntitlementFeature, GameType, TableStatus } from '@prisma/cli
 
 import { prisma } from '../lib/prisma';
 import { chipsToCents } from '../poker/money';
+import { tableMoneyFromWholeChips } from '../services/TableService';
 import {
   DEMO_ACCOUNTS,
   SHARKGG_CLUB_ID,
@@ -307,10 +308,7 @@ export async function seedSharkGGClub(): Promise<void> {
         timeBank: t.timeBank,
         bombPot: t.bombPot,
         sessionEndsAt: t.sessionEndsAt,
-        smallBlind: t.smallBlind,
-        bigBlind: t.bigBlind,
-        buyInMin: t.buyInMin,
-        buyInMax: t.buyInMax,
+        ...tableMoneyFromWholeChips({ smallBlind: t.smallBlind, bigBlind: t.bigBlind, buyInMin: t.buyInMin, buyInMax: t.buyInMax }),
         maxPlayers: t.maxPlayers,
         gameType: t.gameType,
       },
@@ -318,11 +316,8 @@ export async function seedSharkGGClub(): Promise<void> {
         id: t.id,
         clubId: club.id,
         gameType: t.gameType,
-        smallBlind: t.smallBlind,
-        bigBlind: t.bigBlind,
+        ...tableMoneyFromWholeChips({ smallBlind: t.smallBlind, bigBlind: t.bigBlind, buyInMin: t.buyInMin, buyInMax: t.buyInMax, fee: 5, feeCap: 3 }),
         maxPlayers: t.maxPlayers,
-        buyInMin: t.buyInMin,
-        buyInMax: t.buyInMax,
         actionTime: 15,
         status: TableStatus.WAITING,
         pinned: t.pinned,
@@ -332,8 +327,6 @@ export async function seedSharkGGClub(): Promise<void> {
         timeBank: t.timeBank,
         bombPot: t.bombPot,
         sessionEndsAt: t.sessionEndsAt,
-        fee: 5,
-        feeCap: 3,
       },
     });
   }

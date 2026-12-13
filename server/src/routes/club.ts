@@ -343,6 +343,18 @@ clubRouter.post('/:clubId/tables', async (req, res) => {
       variant: body.variant,
       pinned: body.pinned,
       minVpip: body.minVpip,
+      // Sprint 29: exact money (cents / basis points) + ClubGG form fields.
+      smallBlindCents: body.smallBlindCents,
+      bigBlindCents: body.bigBlindCents,
+      buyInMinCents: body.buyInMinCents,
+      buyInMaxCents: body.buyInMaxCents,
+      feeBps: body.feeBps,
+      feeCapCents: body.feeCapCents,
+      anteCents: body.anteCents,
+      gameMode: body.gameMode,
+      boards: body.boards,
+      autoStartPlayers: body.autoStartPlayers,
+      title: body.title,
     });
     res.status(201).json(table);
   } catch (err) {

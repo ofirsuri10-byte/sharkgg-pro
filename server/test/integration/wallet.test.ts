@@ -14,6 +14,7 @@ import {
   sitDownViaRest,
 } from '../../src/controllers/TableController';
 import { prisma } from '../../src/lib/prisma';
+import { tableMoneyFromWholeChips } from '../../src/services/TableService';
 import { creditCashOut, debitBuyInAndSeat } from '../../src/services/BankrollService';
 import { cashierTransfer } from '../../src/services/CashierService';
 import { adjustMemberChips } from '../../src/services/ChipService';
@@ -36,13 +37,9 @@ async function tableFor(clubId: string) {
     data: {
       clubId,
       gameType: 'NLH',
-      smallBlind: 1,
-      bigBlind: 2,
+      ...tableMoneyFromWholeChips({ smallBlind: 1, bigBlind: 2, buyInMin: 40, buyInMax: 800, fee: 5, feeCap: 0 }),
       maxPlayers: 6,
-      buyInMin: 40,
-      buyInMax: 800,
       actionTime: 30,
-      fee: 5,
     },
   });
 }

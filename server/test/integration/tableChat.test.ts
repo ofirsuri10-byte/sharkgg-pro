@@ -17,6 +17,7 @@ import {
   setIo,
 } from '../../src/controllers/TableController';
 import { prisma } from '../../src/lib/prisma';
+import { tableMoneyFromWholeChips } from '../../src/services/TableService';
 import type {
   ClientToServerEvents,
   InterServerEvents,
@@ -66,11 +67,8 @@ beforeAll(async () => {
       data: {
         clubId: club.id,
         gameType: 'NLH',
-        smallBlind: 1,
-        bigBlind: 2,
+        ...tableMoneyFromWholeChips({ smallBlind: 1, bigBlind: 2, buyInMin: 40, buyInMax: 800, fee: 0, feeCap: 0 }),
         maxPlayers: 6,
-        buyInMin: 40,
-        buyInMax: 800,
         actionTime: 30,
       },
     });

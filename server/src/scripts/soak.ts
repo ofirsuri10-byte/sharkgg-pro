@@ -461,6 +461,7 @@ async function main(): Promise<void> {
   // Loaded only now, so they see the test DATABASE_URL.
   /* eslint-disable @typescript-eslint/no-require-imports */
   const { prisma } = require('../lib/prisma') as typeof import('../lib/prisma');
+  const { tableMoneyFromWholeChips } = require('../services/TableService') as typeof import('../services/TableService');
   const { config } = require('../lib/config') as typeof import('../lib/config');
   const jwt = require('jsonwebtoken') as typeof import('jsonwebtoken');
   const { generateClubDisplayId } = require('../services/ClubService') as typeof import('../services/ClubService');
@@ -502,7 +503,7 @@ async function main(): Promise<void> {
   });
   const mkTable = (gameType: 'NLH' | 'PLO4', maxPlayers: number) =>
     prisma.table.create({
-      data: { clubId: club.id, gameType, smallBlind: 1, bigBlind: 2, maxPlayers, buyInMin: 40, buyInMax: 200, actionTime: 5, fee: 5, feeCap: 3 },
+      data: { clubId: club.id, gameType, ...tableMoneyFromWholeChips({ smallBlind: 1, bigBlind: 2, buyInMin: 40, buyInMax: 200, fee: 5, feeCap: 3 }), maxPlayers, actionTime: 5 },
     });
   const nlh = await mkTable('NLH', 6);
   const plo = await mkTable('PLO4', 6);

@@ -9,7 +9,7 @@ import {
 import { prisma } from '../lib/prisma';
 import { presentCredit } from './creditPolicy';
 import { centsFromDb, centsToChipAmount } from '../poker/money';
-import { maxSeatsForGameType } from './TableService';
+import { maxSeatsForGameType, tableFormView, type TableFormView, tableMoneyView, type TableMoneyView } from './TableService';
 import { assertClubExists, assertClubOwnerOrAdmin, getClubRole, type ClubActor } from './clubAuth';
 import { ForbiddenError, NotFoundError, ValidationError } from './errors';
 
@@ -436,18 +436,12 @@ export async function updateClubSettings(
 /*  Tables                                                                    */
 /* -------------------------------------------------------------------------- */
 
-export interface ClubTableSummary {
+export interface ClubTableSummary extends TableMoneyView, TableFormView {
   id: string;
   gameType: GameType;
-  smallBlind: number;
-  bigBlind: number;
   maxPlayers: number;
-  buyInMin: number;
-  buyInMax: number;
   actionTime: number;
   // Advanced configuration — drives the lobby badges.
-  fee: number;
-  feeCap: number;
   timeBank: boolean;
   isBadBeat: boolean;
   straddle: boolean;
@@ -503,18 +497,23 @@ export async function getClubTables(
 
   const tables = await prisma.table.findMany({
     where: { clubId, deletedAt: null },
-    orderBy: [{ pinned: 'desc' }, { status: 'asc' }, { bigBlind: 'asc' }],
+    orderBy: [{ pinned: 'desc' }, { status: 'asc' }, { bigBlindCents: 'asc' }],
     select: {
       id: true,
       gameType: true,
-      smallBlind: true,
-      bigBlind: true,
+      smallBlindCents: true,
+      bigBlindCents: true,
+      buyInMinCents: true,
+      buyInMaxCents: true,
+      feeBps: true,
+      feeCapCents: true,
+      anteCents: true,
+      gameMode: true,
+      boards: true,
+      autoStartPlayers: true,
+      title: true,
       maxPlayers: true,
-      buyInMin: true,
-      buyInMax: true,
       actionTime: true,
-      fee: true,
-      feeCap: true,
       timeBank: true,
       isBadBeat: true,
       straddle: true,
@@ -528,10 +527,17 @@ export async function getClubTables(
       sessionEndsAt: true,
     },
   });
-  return tables.map((t) => {
-    const live = liveInfoOf(t.id);
+  return tables.map((row) => {
+    const live = liveInfoOf(row.id);
+    const {
+      smallBlindCents, bigBlindCents, buyInMinCents, buyInMaxCents, feeBps, feeCapCents, anteCents,
+      gameMode, boards, autoStartPlayers, title,
+      ...t
+    } = row;
     return {
       ...t,
+      ...tableMoneyView({ smallBlindCents, bigBlindCents, buyInMinCents, buyInMaxCents, feeBps, feeCapCents, anteCents }),
+      ...tableFormView({ gameMode, boards, autoStartPlayers, title }),
       sessionEndsAt: t.sessionEndsAt ? t.sessionEndsAt.toISOString() : null,
       maxSeats: Math.min(t.maxPlayers, maxSeatsForGameType(t.gameType)),
       seatedCount: live?.seatedCount ?? 0,

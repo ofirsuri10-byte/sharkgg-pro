@@ -11,6 +11,7 @@ import { ClubRole, UserRole, type User } from '@prisma/client';
 
 import { config } from '../../src/lib/config';
 import { prisma } from '../../src/lib/prisma';
+import { tableMoneyFromWholeChips } from '../../src/services/TableService';
 import { _resetLiveTables, registerTableHandlers, setIo } from '../../src/controllers/TableController';
 import { clubRouter } from '../../src/routes/club';
 import type {
@@ -216,14 +217,16 @@ export async function makeTable(
     data: {
       clubId,
       gameType: opts.gameType ?? 'NLH',
-      smallBlind: 1,
-      bigBlind: 2,
+      ...tableMoneyFromWholeChips({
+        smallBlind: 1,
+        bigBlind: 2,
+        buyInMin: opts.buyInMin ?? 40,
+        buyInMax: opts.buyInMax ?? 800,
+        fee: opts.fee ?? 0,
+        feeCap: opts.feeCap ?? 0,
+      }),
       maxPlayers: opts.maxPlayers ?? 6,
-      buyInMin: opts.buyInMin ?? 40,
-      buyInMax: opts.buyInMax ?? 800,
       actionTime: opts.actionTime ?? 30,
-      fee: opts.fee ?? 0,
-      feeCap: opts.feeCap ?? 0,
     },
   });
   return t.id;

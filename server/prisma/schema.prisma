@@ -357,23 +357,35 @@ model Table {
   id         String   @id @default(cuid())
   clubId     String
   gameType   GameType
-  smallBlind Int
-  bigBlind   Int
+  /// LEGACY whole-chip blinds (pre Sprint 29). Kept, never dropped; written only
+  /// when the cents value is a whole chip, else NULL. Money reads use `*Cents`.
+  smallBlind Int?
+  bigBlind   Int?
+  /// Blinds in integer cents (0.01/0.02 = 1/2). The source of truth.
+  smallBlindCents BigInt
+  bigBlindCents   BigInt
+  /// Ante per player in cents, posted before the blinds. 0 = none.
+  anteCents       BigInt @default(0)
   /// Seat count. New tables: 6/9 (PLO6: 5 only), never heads-up — enforced in
   /// TableService. The DB CHECK is a looser 2..9 so legacy 2-max rows survive.
   maxPlayers Int
-  /// Minimum chips a player must bring to sit down.
-  buyInMin   Int
-  /// Maximum chips a player may bring to sit down.
-  buyInMax   Int
+  /// LEGACY whole-chip buy-in range (see `smallBlind`). Money reads use `*Cents`.
+  buyInMin   Int?
+  buyInMax   Int?
+  /// Buy-in range in integer cents. The source of truth.
+  buyInMinCents BigInt
+  buyInMaxCents BigInt
   /// Seconds a player has to act before auto-fold/auto-check.
   actionTime Int
 
   // ---- Advanced configuration (Sprint 10, "commercial standard") ----
-  /// Rake taken from each pot, as a whole-number percentage (0–100).
-  fee            Int     @default(0)
-  /// Maximum rake per hand, in chips. 0 = uncapped.
-  feeCap         Int     @default(0)
+  /// LEGACY rake as a whole percent / cap in whole chips (see `smallBlind`).
+  fee            Int?    @default(0)
+  feeCap         Int?    @default(0)
+  /// Rake in basis points: 500 = 5%, 50 = 0.5%. Max 10000. The source of truth.
+  feeBps         Int
+  /// Max rake per hand in integer cents. 0 = uncapped. The source of truth.
+  feeCapCents    BigInt
   /// Players get a replenishing time bank on top of `actionTime`.
   timeBank       Boolean @default(false)
   /// This table contributes to / can win the club Bad Beat Jackpot.
@@ -395,6 +407,17 @@ model Table {
   variant String @default("")
   /// Optional lobby countdown. Null cash games show "Unlimited".
   sessionEndsAt DateTime?
+
+  // ---- ClubGG Create Table form (Sprint 29) ----
+  /// "REGULAR" only for now. Squid Game / Cucurucho are shown disabled in the
+  /// UI and rejected by the server until the engine really plays them.
+  gameMode             String @default("REGULAR")
+  /// Boards per hand. Only 1 is accepted until the engine deals double boards.
+  boards               Int    @default(1)
+  /// Seated players needed before a hand is dealt (2..maxPlayers).
+  autoStartPlayers     Int    @default(2)
+  /// Table name from the Create Table form ("" = none; the lobby shows the game).
+  title                String @default("")
 
   status    TableStatus @default(WAITING)
   createdAt DateTime    @default(now())
@@ -653,6 +676,8 @@ enum HandStreet {
 }
 
 enum HandActionType {
+  /// Ante, posted by every dealt-in player before the blinds (Sprint 29).
+  POST_ANTE
   POST_SB
   POST_BB
   POST_STRADDLE
