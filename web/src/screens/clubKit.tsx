@@ -79,13 +79,23 @@ export async function loadClubHands(token: string, clubId: string, staff: boolea
   return (await pages('/api/hands/mine')).filter((h) => h.clubId === clubId);
 }
 
-/** Club fee (rake) attributed to each winner of the hand, split evenly — integer cents. */
+/**
+ * Club fee (rake) attributed to each winner of the hand, split evenly in whole
+ * cents. The leftover cents go one each to the first winners in the order the
+ * server lists them (odd-cent order), so the shares always add up to the fee.
+ */
 export function feeByUser(hands: HandSummary[]): Record<string, number> {
   const out: Record<string, number> = {};
   for (const h of hands) {
-    if (!h.winners.length || !h.rakeCents) continue;
-    const share = h.rakeCents / h.winners.length;
-    for (const w of h.winners) out[w.userId] = (out[w.userId] ?? 0) + share;
+    const n = h.winners.length;
+    if (!n || !h.rakeCents) continue;
+    const base = Math.floor(h.rakeCents / n);
+    let left = h.rakeCents - base * n;
+    for (const w of h.winners) {
+      const extra = left > 0 ? 1 : 0;
+      left -= extra;
+      out[w.userId] = (out[w.userId] ?? 0) + base + extra;
+    }
   }
   return out;
 }

@@ -325,6 +325,11 @@ export async function runAsEntry(): Promise<void> {
   }
 
   startHandRetentionJob(config.handRetentionDays);
+  // Nightly money check (01:00 UTC + a few minutes after each boot). Read-only.
+  if (process.env.RECONCILE_JOB !== '0') {
+    const { startReconciliationJob } = await import('./services/ReconciliationService');
+    startReconciliationJob();
+  }
 
   process.on('SIGINT', () => shutdown('SIGINT received', 0));
   process.on('SIGTERM', () => shutdown('SIGTERM received', 0));

@@ -17,6 +17,7 @@ import {
   formatCents,
   parseCents,
   HandPhase,
+  type HandRecord,
   type MockPlayerStyle,
   PlayerActionType,
   PokerTable,
@@ -262,6 +263,13 @@ interface LiveTable {
   pendingLeave: Set<string>;
   /** Hand number whose end has been processed (`broadcastTable`) — once per hand. */
   settledHandNumber: number;
+  /**
+   * Hand-history snapshot taken the instant a stand-up ended the hand. The
+   * leaver's cash-out is awaited before the hand-end broadcast, and in that
+   * gap another player may leave too; without this snapshot their row would
+   * be recorded from an empty seat (end stack 0).
+   */
+  endedHandRecord: HandRecord | null;
   /** userId -> pending away auto stand-up (see `DEFAULT_AWAY_STANDUP_MS`). */
   awayTimers: Map<string, ReturnType<typeof setTimeout>>;
   /**
@@ -483,6 +491,7 @@ async function getOrCreateLiveTable(tableId: string): Promise<LiveTable> {
     disconnected: new Map(),
     pendingLeave: new Set(),
     settledHandNumber: -1,
+    endedHandRecord: null,
     awayTimers: new Map(),
     departedThisHand: new Map(),
     moneyChain: Promise.resolve(),
@@ -1674,6 +1683,8 @@ async function standUpAndCashOut(
   // remaining player could cover. (An engine that returns nothing ⇒ the
   // stack as read.)
   const returned = live.table.standUp(userId) as unknown;
+  // This stand-up ended the hand: snapshot its history now, before any await.
+  if (midHand && !live.table.handInProgress) live.endedHandRecord = buildRecord(live);
   const stack =
     typeof returned === 'number' && Number.isSafeInteger(returned) && returned >= 0
       ? returned
@@ -2201,13 +2212,13 @@ async function writeHandRake(
  * the hand left them) and persist it in the background. Fail-soft: a logging
  * failure is logged and never affects play.
  */
-function recordHandHistory(live: LiveTable): void {
+/** The finished hand's history record, or null if there is none / it fails. */
+function buildRecord(live: LiveTable): HandRecord | null {
   const t = live.table;
   const log = t.handLog;
-  if (!log || log.handNumber !== t.handNumber) return;
-  let record;
+  if (!log || log.handNumber !== t.handNumber) return null;
   try {
-    record = buildHandRecord(log, t, {
+    return buildHandRecord(log, t, {
       tableId: t.tableId,
       clubId: live.clubId,
       gameType: live.gameType,
@@ -2217,8 +2228,16 @@ function recordHandHistory(live: LiveTable): void {
     });
   } catch (err) {
     console.error(`[hands] could not build hand #${log.handNumber} on ${t.tableId}`, err);
-    return;
+    return null;
   }
+}
+
+function recordHandHistory(live: LiveTable): void {
+  const t = live.table;
+  const early = live.endedHandRecord;
+  live.endedHandRecord = null;
+  const record = early && early.handNumber === t.handNumber ? early : buildRecord(live);
+  if (!record) return;
   trackBackground(
     persistHand(record).catch((err) => {
       console.error(`[hands] could not persist hand #${record.handNumber} on ${t.tableId}`, err);
