@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 
 import { api, type ClubTable, type MemberRow, type Membership } from '../api';
-import { formatChips, roleLabel } from '../format';
+import { formatBlinds, formatChips, roleLabel } from '../format';
 import {
   CgxHead, CgxSeg, CgxSheet, CgxShell, ChevRight, ChipRed, Empty, NoticeSheet, dayKey, feeByUser, money, tzLabel, useClubHands, type HandSummary,
 } from './clubKit';
@@ -217,7 +217,7 @@ export function ClubAdmin(props: {
           <div className="cgx-bbj"><span>Jackpot pool</span><b className="tnum"><ChipRed size={22} /> {formatChips(props.club.badBeatJackpot)}</b></div>
           <div className="cgx-mini"><span>Tables with Bad Beat</span><b className="tnum">{tables.filter((t) => t.isBadBeat).length} / {tables.length}</b></div>
           {tables.filter((t) => t.isBadBeat).map((t: ClubTable) => (
-            <div key={t.id} className="cgx-mini"><span>{t.gameType} {formatChips(t.smallBlind)}/{formatChips(t.bigBlind)}</span><span className="cgx-muted">{t.maxPlayers} max</span></div>
+            <div key={t.id} className="cgx-mini"><span>{t.gameType} {formatBlinds(t.smallBlindCents, t.bigBlindCents)}</span><span className="cgx-muted">{t.maxPlayers} max</span></div>
           ))}
         </CgxSheet>
       )}

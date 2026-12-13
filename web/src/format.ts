@@ -13,8 +13,9 @@ export function formatChips(chips: number | null | undefined): string {
   return n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
-export function formatBlinds(sb: number, bb: number): string {
-  return `${formatChips(sb)}/${formatChips(bb)}`;
+/** Blinds given in integer cents → "0.01/0.02", "1/2". Display only. */
+export function formatBlinds(sbCents: number, bbCents: number): string {
+  return `${formatCents(sbCents)}/${formatCents(bbCents)}`;
 }
 
 export function countdown(iso: string | null | undefined, now = Date.now()): string {

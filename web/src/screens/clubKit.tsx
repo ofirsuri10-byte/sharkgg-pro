@@ -183,7 +183,7 @@ export function CgxShell(props: { screen: string; children: ReactNode }) {
   return <div className="shell page cgx" data-screen={props.screen}>{props.children}</div>;
 }
 
-export function CgxHead(props: { title: string; onBack: () => void; right?: ReactNode }) {
+export function CgxHead(props: { title: ReactNode; onBack: () => void; right?: ReactNode }) {
   return (
     <header className="cgx-head">
       <button className="cgx-back" aria-label="Back" onClick={props.onBack}><Chevron /></button>

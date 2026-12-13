@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { api, type ClubLevel, type ClubTable, type Membership } from '../api';
-import { countdown, formatBlinds, formatCents, formatChips } from '../format';
+import { countdown, formatBlinds, formatCents } from '../format';
 import { ClubLogoView, getClubLogo } from '../clubLogos';
 import { Pin } from '../icons';
 import { CgxSheet, ChipC, ChipRed, NoticeSheet } from './clubKit';
@@ -22,6 +22,7 @@ function ribbonText(t: ClubTable): string {
   return 'PLO';
 }
 function titleOf(t: ClubTable): string {
+  if (t.title) return t.title;
   if (t.variant === 'AOF') return 'AOF';
   if (t.variant === 'SHORT') return '6+ SHORT';
   if (t.variant === 'SNG') return 'SNG';
@@ -62,7 +63,7 @@ export function Lobby(props: {
   const [expanded, setExpanded] = useState(false);
   const [now, setNow] = useState(Date.now());
   const [filterOpen, setFilterOpen] = useState(false);
-  const [blind, setBlind] = useState<number | null>(null);
+  const [blind, setBlind] = useState<string | null>(null);
   const [size, setSize] = useState<number | null>(null);
   const [dockOn, setDockOn] = useState(false);
   const [noticeOpen, setNoticeOpen] = useState(false);
@@ -89,10 +90,12 @@ export function Lobby(props: {
   const levelInfo = levels.find((l) => l.level === me.level);
   const levelText = (levelInfo ? levelInfo.monthlyPriceCents === 0 : me.level === 1) ? 'Free Level' : 'Level ' + me.level;
 
-  const blinds = useMemo(
-    () => [...new Set(props.tables.map((t) => t.bigBlind))].sort((a, b) => a - b),
-    [props.tables],
-  );
+  /** Distinct blind levels (cents), as real "SB/BB" pairs. */
+  const blinds = useMemo(() => {
+    const byKey = new Map<string, { sb: number; bb: number }>();
+    for (const t of props.tables) byKey.set(`${t.smallBlindCents}/${t.bigBlindCents}`, { sb: t.smallBlindCents, bb: t.bigBlindCents });
+    return [...byKey.entries()].sort((a, b) => a[1].bb - b[1].bb || a[1].sb - b[1].sb);
+  }, [props.tables]);
   const sizes = useMemo(
     () => [...new Set(props.tables.map((t) => t.maxSeats))].sort((a, b) => a - b),
     [props.tables],
@@ -102,7 +105,7 @@ export function Lobby(props: {
       if (!matchesTab(t, tab)) return false;
       if (running && !(t.handRunning || t.seatedCount > 0)) return false;
       if (hideFull && t.seatedCount >= t.maxSeats) return false;
-      if (blind != null && t.bigBlind !== blind) return false;
+      if (blind != null && `${t.smallBlindCents}/${t.bigBlindCents}` !== blind) return false;
       if (size != null && t.maxSeats !== size) return false;
       return true;
     })
@@ -112,10 +115,10 @@ export function Lobby(props: {
       const bv = b.variant ? 1 : 0;
       if (av !== bv) return av - bv;
       const rank = (t: ClubTable) => {
-        if (!t.variant && t.gameType === 'NLH' && t.smallBlind === 1) return 0;
+        if (!t.variant && t.gameType === 'NLH' && t.smallBlindCents === 100) return 0;
         if (!t.variant && t.gameType === 'PLO4') return 1;
-        if (!t.variant && t.gameType === 'NLH' && t.smallBlind === 25) return 2;
-        return 10 + t.bigBlind;
+        if (!t.variant && t.gameType === 'NLH' && t.smallBlindCents === 2500) return 2;
+        return 10 + t.bigBlindCents / 100;
       };
       return rank(a) - rank(b);
     });
@@ -284,7 +287,7 @@ export function Lobby(props: {
               </div>
               <div className="tmeta">
                 <div className="title">{titleOf(t)}</div>
-                <div className="blinds num">{formatBlinds(t.smallBlind, t.bigBlind)}</div>
+                <div className="blinds num">{formatBlinds(t.smallBlindCents, t.bigBlindCents)}</div>
                 <div className="timer">
                   <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#9a9a9e" strokeWidth="1.8">
                     <circle cx="12" cy="13" r="7" />
@@ -295,7 +298,7 @@ export function Lobby(props: {
               </div>
               <div className="tbuy">
                 <div className="lbl">Buy-in</div>
-                <div className="amt num">{formatChips(t.buyInMin)}</div>
+                <div className="amt num">{formatCents(t.buyInMinCents)}</div>
                 <div className="badges">
                   {t.minVpip != null && <span className="vpip">VPIP {t.minVpip}%</span>}
                   {t.timeBank && (
@@ -359,9 +362,9 @@ export function Lobby(props: {
           <div className="lb-fsec">Blinds</div>
           <div className="lb-opts">
             <button className={'lb-opt' + (blind == null ? ' on' : '')} onClick={() => setBlind(null)}>All</button>
-            {blinds.map((bb) => (
-              <button key={bb} className={'lb-opt num' + (blind === bb ? ' on' : '')} onClick={() => setBlind(bb)}>
-                {formatChips(bb / 2)}/{formatChips(bb)}
+            {blinds.map(([key, { sb, bb }]) => (
+              <button key={key} className={'lb-opt num' + (blind === key ? ' on' : '')} onClick={() => setBlind(key)}>
+                {formatBlinds(sb, bb)}
               </button>
             ))}
           </div>

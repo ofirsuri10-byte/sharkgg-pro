@@ -339,7 +339,7 @@ export function TableRoom(props: {
 
   function sit(index: number) {
     if (!sock) return;
-    const buyIn = props.table.buyInMin * 100;
+    const buyIn = props.table.buyInMinCents;
     sock.emit(
       'client:sitDown',
       { tableId: props.table.id, seatIndex: index, buyIn },
@@ -361,7 +361,6 @@ export function TableRoom(props: {
   const presets = [1, 0.75, 0.5, 0.33];
   const tags = ['Pot', '75%', '50%', '33%'];
   const rules = [
-    props.table.runItMultiTime ? 'Run it Multi Time' : null,
     props.table.insurance ? 'All-In Insurance' : null,
     props.table.straddle ? 'Straddle' : null,
     props.table.minVpip ? `VPIP ≥ ${props.table.minVpip}%` : null,
@@ -450,7 +449,7 @@ export function TableRoom(props: {
         </div>
         <div className="cg-layer cg-feltinfo">
           <div>SharkGG</div>
-          <div>Blinds : {formatBlinds(props.table.smallBlind, props.table.bigBlind)}</div>
+          <div>Blinds : {formatBlinds(props.table.smallBlindCents, props.table.bigBlindCents)}</div>
           {rules.map((line) => <div key={line}>{line}</div>)}
         </div>
 
@@ -594,7 +593,7 @@ export function TableRoom(props: {
               onClick={() => {
                 void api('/api/tables/' + props.table.id + '/rebuy', {
                   token: props.token,
-                  body: { amountCents: props.table.buyInMin * 100 },
+                  body: { amountCents: props.table.buyInMinCents },
                 }).then(() => setErr('')).catch((e: Error) => setErr(e.message));
                 setMenu(false);
               }}

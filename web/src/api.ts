@@ -80,17 +80,28 @@ export interface Membership {
   autoAcceptMembers: boolean;
 }
 
+/**
+ * A club table. Money is exact integer cents (`*Cents`) and basis points
+ * (`feeBps`, 500 = 5%). Always compute with those; the server's chip/percent
+ * copies (`smallBlind`, `fee`, …) are display-only and not typed here on purpose.
+ */
 export interface ClubTable {
   id: string;
   gameType: 'NLH' | 'PLO4' | 'PLO5' | 'PLO6';
-  smallBlind: number;
-  bigBlind: number;
+  smallBlindCents: number;
+  bigBlindCents: number;
+  buyInMinCents: number;
+  buyInMaxCents: number;
+  anteCents: number;
+  feeBps: number;
+  feeCapCents: number;
   maxPlayers: number;
-  buyInMin: number;
-  buyInMax: number;
   actionTime: number;
-  fee: number;
-  feeCap: number;
+  gameMode: string;
+  boards: number;
+  autoStartPlayers: number;
+  /** Table name from the Create Table form; "" = none. */
+  title: string;
   timeBank: boolean;
   isBadBeat: boolean;
   straddle: boolean;
