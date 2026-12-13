@@ -7,8 +7,11 @@
  *
  * Serves web/dist with `vite preview`, opens the lobby in Chromium and WebKit
  * (iPhone Safari's engine) at 390x844 and 390x664, and fails when:
- *   - the club chip balance pill is wider than its content (ClubGG: compact pill),
- *   - the "Free Level" badge or its hexagon leaves the screen,
+ *   - the blue C credit pill and the red chip pill are not two equal-width pills
+ *     side by side in one row (ClubGG layout),
+ *   - a pill value is not right-aligned, or is cut off ("...") inside its pill,
+ *   - an "Unlimited" credit pill still sits on the Notice row,
+ *   - the "Free Level" badge or its hexagon leaves the logo column / the screen,
  *   - anything in the header spills past the screen edge,
  *   - the page itself scrolls (fixed viewport lock).
  *
@@ -41,8 +44,8 @@ const fixtures = {
   '/api/clubs/mine': [{ clubId: CLUB, displayId: '249940', name: 'Shark club', role: 'OWNER', memberCount: 1, tableCount: 1, logoUri: null }],
   [`/api/clubs/${CLUB}/me`]: {
     clubId: CLUB, displayId: '249940', name: 'Shark club', memberCount: 1, tableCount: 1, isMember: true, role: 'OWNER',
-    chipsCents: 0, chips: 0, badBeatJackpotCents: 0, badBeatJackpot: 0, level: 1, maxMembers: 50, logoUri: null,
-    notice: '', creditVisible: false, creditUnlimited: false, creditCents: null, autoAcceptMembers: false,
+    chipsCents: 98495000, chips: 984950, badBeatJackpotCents: 0, badBeatJackpot: 0, level: 1, maxMembers: 50, logoUri: null,
+    notice: '', creditVisible: true, creditUnlimited: true, creditCents: null, autoAcceptMembers: false,
   },
   [`/api/clubs/${CLUB}/tables`]: [],
   '/api/clubs/levels': [{ level: 1, name: 'Free', maxMembers: 50, monthlyPriceCents: 0, price: 0 }],
@@ -71,13 +74,25 @@ async function measure(page) {
       const r = el.getBoundingClientRect();
       return { left: r.left, right: r.right, width: r.width };
     };
-    const bal = document.querySelector('.lb-bal');
-    // Width the pill's children actually need: first child left edge to last child right edge.
-    let contentWidth = 0;
-    if (bal && bal.children.length) {
-      const kids = [...bal.children].map((k) => k.getBoundingClientRect());
-      contentWidth = Math.max(...kids.map((k) => k.right)) - Math.min(...kids.map((k) => k.left));
-    }
+    const pill = (sel) => {
+      const el = document.querySelector(sel);
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      const v = el.querySelector('.num');
+      const vr = v.getBoundingClientRect();
+      // Where the text itself ends (a Range covers the glyphs, not the stretched span).
+      const range = document.createRange();
+      range.selectNodeContents(v);
+      const tr = range.getBoundingClientRect();
+      return {
+        left: r.left, right: r.right, top: r.top, width: r.width,
+        textRight: tr.right, padRight: parseFloat(getComputedStyle(el).paddingRight),
+        clipped: v.scrollWidth > v.clientWidth + 0.5 || vr.right > r.right + 0.5,
+        text: v.textContent,
+      };
+    };
+    const noticeCredit = document.querySelector('.lb-notice-row [data-credit], .lb-notice-row .lb-credit');
+    const logoCol = box('.lb-logo-col');
     const offenders = [...document.querySelectorAll('.lb-info *')]
       .filter((el) => {
         const r = el.getBoundingClientRect();
@@ -88,9 +103,10 @@ async function measure(page) {
       innerWidth, innerHeight,
       scrollHeight: document.documentElement.scrollHeight,
       scrollWidth: document.documentElement.scrollWidth,
-      bal: box('.lb-bal'), balContent: contentWidth,
+      credit: pill('.lb-credit'), bal: pill('.lb-bal'), logoCol,
+      noticeCredit: !!noticeCredit || /Unlimited/.test(document.querySelector('.lb-notice-row')?.textContent || ''),
       level: box('.lb-level'), hex: box('.lb-hex'),
-      font: bal ? getComputedStyle(bal).fontFamily : '',
+      font: document.querySelector('.lb-bal') ? getComputedStyle(document.querySelector('.lb-bal')).fontFamily : '',
       offenders,
     };
   });
@@ -98,15 +114,24 @@ async function measure(page) {
 
 function problems(m) {
   const out = [];
-  if (!m.bal) return ['.lb-bal (chip balance pill) not found'];
+  if (!m.bal) return ['.lb-bal (red chip pill) not found'];
+  if (!m.credit) return ['.lb-credit (blue C Unlimited pill) not found in the club info block'];
   if (!m.level || !m.hex) return ['.lb-level / .lb-hex (Free Level badge) not found'];
-  // Pill = content + its own side padding (about 17px). Allow a little slack, never a stretched bar.
-  const slack = m.bal.width - m.balContent;
-  if (slack > 28) out.push(`chip pill is ${m.bal.width.toFixed(0)}px wide for ${m.balContent.toFixed(0)}px of content (should hug its content)`);
+  if (m.noticeCredit) out.push('an Unlimited / credit pill is still on the Notice row (ClubGG has none there)');
+  if (Math.abs(m.credit.top - m.bal.top) > 0.5) out.push(`pills are not in one row (tops ${m.credit.top.toFixed(1)} vs ${m.bal.top.toFixed(1)})`);
+  if (!(m.credit.right <= m.bal.left)) out.push('Unlimited pill must be left of the chip pill');
+  if (Math.abs(m.credit.width - m.bal.width) > 1) out.push(`pills differ in width: ${m.credit.width.toFixed(1)} vs ${m.bal.width.toFixed(1)}`);
+  if (m.bal.right < m.innerWidth - 16.5) out.push(`pill row ends at ${m.bal.right.toFixed(1)}px, should fill to the 16px margin (${m.innerWidth - 16})`);
+  for (const [name, p] of [['Unlimited', m.credit], ['chip', m.bal]]) {
+    if (p.clipped) out.push(`${name} pill value "${p.text}" is cut off`);
+    const gap = p.right - p.padRight - p.textRight;
+    if (Math.abs(gap) > 1.5) out.push(`${name} pill value is not right-aligned (${gap.toFixed(1)}px from the right padding)`);
+  }
   // The badge and its hexagon must sit inside the header's 16px side margin (like the logo above them).
   // "Just on screen" is not enough: iPhone's wider system font (before Roboto loads) pushed it off.
   if (m.level.left < 15.5) out.push(`Free Level badge starts at ${m.level.left.toFixed(1)}px (must be >= 16px, the header margin)`);
   if (m.hex.left < 15.5) out.push(`level hexagon starts at ${m.hex.left.toFixed(1)}px (must be >= 16px, the header margin)`);
+  if (m.logoCol && m.level.right > m.logoCol.right + 0.5) out.push(`Free Level badge (right ${m.level.right.toFixed(1)}) is wider than the logo column (${m.logoCol.right.toFixed(1)})`);
   if (m.offenders.length) out.push(`header parts outside the screen: ${[...new Set(m.offenders)].join(', ')}`);
   if (m.scrollWidth > m.innerWidth) out.push(`page is ${m.scrollWidth}px wide (> ${m.innerWidth})`);
   if (m.scrollHeight > m.innerHeight) out.push(`page scrolls: scrollHeight ${m.scrollHeight} > ${m.innerHeight}`);
@@ -144,11 +169,11 @@ try {
         await page.locator('.lb-info').screenshot({ path: `${shotsDir}/${name}-header.png` });
       }
       // Same screen with iPhone's system font (what shows before Roboto loads): the badge must still fit.
-      await page.addStyleTag({ content: '.lb-level, .lb-bal { font-family: -apple-system, system-ui, sans-serif !important; }' });
+      await page.addStyleTag({ content: '.lb-level, .lb-pill { font-family: -apple-system, system-ui, sans-serif !important; }' });
       const sys = await measure(page);
       for (const p of problems({ ...sys, font: 'Roboto' })) bad.push(`with system font: ${p}`);
       const tag = `${engine} 390x${height}`;
-      console.log(`${bad.length ? 'FAIL' : 'ok  '} ${tag}  pill ${m.bal.width.toFixed(0)}px (content ${m.balContent.toFixed(0)}px), level badge left ${m.level.left.toFixed(1)}px, hexagon left ${m.hex.left.toFixed(1)}px`);
+      console.log(`${bad.length ? 'FAIL' : 'ok  '} ${tag}  pills ${m.credit?.width.toFixed(0)}px + ${m.bal.width.toFixed(0)}px ("${m.credit?.text}" / "${m.bal.text}"), level badge left ${m.level.left.toFixed(1)}px, hexagon left ${m.hex.left.toFixed(1)}px`);
       for (const p of bad) console.log(`       - ${p}`);
       failed += bad.length ? 1 : 0;
       await ctx.close();
