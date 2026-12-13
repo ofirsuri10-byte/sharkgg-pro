@@ -12,7 +12,11 @@ import {
 import { roleLabel } from './format';
 import { Home } from './screens/Home';
 import { Lobby } from './screens/Lobby';
-import { Admin, Counter, DataScreen, Inbox, Members } from './screens/Pages';
+import { ClubAdmin } from './screens/ClubAdmin';
+import { ClubCounter } from './screens/ClubCounter';
+import { ClubData } from './screens/ClubData';
+import { ClubMembers } from './screens/ClubMembers';
+import { Inbox } from './screens/Pages';
 import { TableRoom } from './screens/TableRoom';
 
 type Screen = 'lobby' | 'table' | 'inbox' | 'members' | 'counter' | 'data' | 'admin';
@@ -280,14 +284,14 @@ export function App() {
       )}
       {screen === 'inbox' && <Inbox token={token} clubId={clubId} role={me.role} onBack={() => setScreen('lobby')} />}
       {screen === 'members' && (
-        <Members token={token} clubId={clubId} viewerRole={me.role} onBack={() => setScreen('lobby')} />
+        <ClubMembers token={token} clubId={clubId} viewerRole={me.role} onBack={() => { setScreen('lobby'); void boot(token, clubId); }} />
       )}
-      {screen === 'counter' && <Counter token={token} clubId={clubId} role={me.role} onBack={() => { setScreen('lobby'); void boot(token, clubId); }} />}
+      {screen === 'counter' && <ClubCounter token={token} clubId={clubId} role={me.role} onBack={() => { setScreen('lobby'); void boot(token, clubId); }} />}
       {screen === 'data' && (
-        <DataScreen token={token} clubId={clubId} userId={user.id} role={me.role} onBack={() => setScreen('lobby')} />
+        <ClubData token={token} clubId={clubId} role={me.role} onBack={() => setScreen('lobby')} />
       )}
       {screen === 'admin' && (
-        <Admin token={token} club={me} onBack={() => setScreen('lobby')} onRefresh={() => void boot(token, clubId)} />
+        <ClubAdmin token={token} club={me} userId={user.id} onBack={() => setScreen('lobby')} onRefresh={() => void boot(token, clubId)} onOpenData={() => setScreen('data')} />
       )}
 
       {accountOpen && (

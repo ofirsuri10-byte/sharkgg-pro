@@ -112,7 +112,7 @@ function potText(cents: number): string {
   return n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
-function Face({ id }: { id: string }) {
+export function Face({ id }: { id: string }) {
   const h = hash(id);
   const kind = h % 4;
   const skin = ['#f0c7a0', '#e0a06a', '#c68642', '#8d5524'][h % 4];
