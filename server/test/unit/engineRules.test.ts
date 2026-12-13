@@ -495,7 +495,7 @@ describe('side pots and odd cents (rigged decks)', () => {
       [0, [[1, 35], [3, 35], [0, 34]]],
       [2, [[3, 35], [0, 35], [1, 34]]],
     ] as const) {
-      const t = awardable(seats, '2c 7d 9h Js 3c', { rakePercent: 0, button });
+      const t = awardable(seats, '2c 7d 9h Js 3c', { rakeBps: 0, button });
       const r = awardPots(t);
       expect(r.awards[0]!.perWinner.map((w) => [w.seatIndex, w.gross])).toEqual(expected);
     }
@@ -509,7 +509,7 @@ describe('side pots and odd cents (rigged decks)', () => {
         { stack: 0, committed: 100, hole: '9c 9d', folded: true },
       ],
       'As Ks Qs Js Ts',
-      { rakePercent: 0, button: 0 },
+      { rakeBps: 0, button: 0 },
     );
     const r = awardPots(t);
     expect(r.awards[0]!.winnerSeatIndexes).toEqual([1, 0]);
@@ -523,7 +523,7 @@ describe('side pots and odd cents (rigged decks)', () => {
 
 describe('button and blinds with sit-outs and empty seats', () => {
   it('skips empty and sitting-out seats; blinds follow the players actually dealt in', () => {
-    const t = new PokerTable({ smallBlind: 50, bigBlind: 100, maxSeats: 6, rakePercent: 0 });
+    const t = new PokerTable({ smallBlind: 50, bigBlind: 100, maxSeats: 6, rakeBps: 0 });
     t.sitDown('a', 0, 10_000);
     t.sitDown('c', 2, 10_000);
     t.sitDown('f', 5, 10_000);

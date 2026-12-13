@@ -79,7 +79,7 @@ interface SeatSpec {
 function table(
   seats: SeatSpec[],
   board: string,
-  opts: { rakePercent: number; rakeCap?: number; button?: number; holeCards?: number },
+  opts: { rakeBps: number; rakeCap?: number; button?: number; holeCards?: number },
 ): AwardableTable {
   return {
     seats: seats.map((s, index) => ({
@@ -94,7 +94,7 @@ function table(
     bigBlind: 100,
     dealerButtonPosition: opts.button ?? 0,
     lastHandResult: null,
-    rakePercent: opts.rakePercent,
+    rakeBps: opts.rakeBps,
     rakeCap: opts.rakeCap ?? 0,
     holeCardsPerPlayer: opts.holeCards ?? 2,
   };
@@ -148,7 +148,7 @@ check('ClubGG reference: 1,844.54 at 6.5% ⇒ 119.89, stack 3,273.88 ⇒ 4,998.5
       { stack: 0, committed: 92_227, hole: '7c 2d' },
     ],
     'Ad Kc 9h 5s 3d',
-    { rakePercent: 6.5, button: 1 },
+    { rakeBps: 650, button: 1 },
   );
   const r = awardPots(t);
   assertBalances(t, 184_454, r);
@@ -168,7 +168,7 @@ check('tiny uncontested pot 12.50 at 5% (fold on the flop): winner nets 11.88', 
       { stack: 1000, committed: 625, hole: '', folded: true },
     ],
     'Ad Kc 9h',
-    { rakePercent: 5 },
+    { rakeBps: 500 },
   );
   const r = awardUncontested(t);
   assertBalances(t, 1250, r);
@@ -184,7 +184,7 @@ check('uncalled bet is returned before rake (not raked)', () => {
       { stack: 0, committed: 200, hole: '', folded: true }, // folded to a flop bet
     ],
     'Ad Kc 9h',
-    { rakePercent: 5 },
+    { rakeBps: 500 },
   );
   const r = awardUncontested(t);
   assertBalances(t, 1200, r);
@@ -204,7 +204,7 @@ check('split pot 10.01 at 0%: odd cent to first winner left of button', () => {
       { stack: 0, committed: 334, hole: '2h 3s' },
     ],
     'Ts Jh Qd Kc Ah',
-    { rakePercent: 0, button: 0 },
+    { rakeBps: 0, button: 0 },
   );
   const r = awardPots(t);
   assertBalances(t, 1001, r);
@@ -221,7 +221,7 @@ check('same split, button on seat 1 ⇒ seat 2 still first; button on seat 2 ⇒
         { stack: 0, committed: 334, hole: '2h 3s' },
       ],
       'Ts Jh Qd Kc Ah',
-      { rakePercent: 0, button },
+      { rakeBps: 0, button },
     );
     const r = awardPots(t);
     assert.equal(r.awards[0]!.perWinner[0]!.seatIndex, first);
@@ -237,7 +237,7 @@ check('split pot 10.01 at 5%: rake 0.50, gross 5.01/5.00, net 4.76/4.75', () => 
       { stack: 0, committed: 334, hole: '2h 3s' },
     ],
     'Ts Jh Qd Kc Ah',
-    { rakePercent: 5, button: 0 },
+    { rakeBps: 500, button: 0 },
   );
   const r = awardPots(t);
   assertBalances(t, 1001, r);
@@ -257,7 +257,7 @@ check('side pots + 3-way all-in + cap: rake spread by pot size, all balances', (
       { stack: 0, committed: 777, hole: 'Js Jd', folded: true },
     ],
     '2c 7h 9d Tc 3s',
-    { rakePercent: 5, rakeCap: 400, button: 3 },
+    { rakeBps: 500, rakeCap: 400, button: 3 },
   );
   const r = awardPots(t);
   assertBalances(t, 1_033 + 5_017 + 5_017 + 777, r);
@@ -305,12 +305,12 @@ check('randomized full hands: chips conserved to the cent (stacks + rake)', () =
     return seed / 2 ** 31;
   };
   for (let game = 0; game < 400; game++) {
-    const rakePercent = [0, 2.5, 5, 6.5, 10][game % 5]!;
+    const rakeBps = [0, 250, 500, 650, 1000][game % 5]!;
     const t = new PokerTable({
       smallBlind: 5 + (game % 3),
       bigBlind: 10 + (game % 7),
       maxSeats: 6,
-      rakePercent,
+      rakeBps,
       rakeCap: game % 2 === 0 ? 0 : 250,
       holeCardsPerPlayer: game % 4 === 0 ? 4 : 2,
       // Half the games run the server's paced showdown/runout mode.

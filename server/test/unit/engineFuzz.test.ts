@@ -89,6 +89,8 @@ interface ModelConfig {
   seats: number;
   sb: number;
   bb: number;
+  /** Ante per dealt-in player (cents), posted before the blinds; 0 = none. */
+  ante: number;
   potLimit: boolean;
   paced: boolean;
   rakeBps: number;
@@ -130,6 +132,9 @@ class Model {
   committedThisHand = 0;
   /** Stand-ups that got unmatchable chips back / the stack the last leaver took. */
   refunds = 0;
+  /** Antes posted this hand / players put all-in by an ante (whole run). */
+  handAntes = 0;
+  handAnteAllIns = 0;
   lastLeftWith = 0;
 
   constructor(readonly cfg: ModelConfig) {
@@ -254,6 +259,25 @@ class Model {
     const headsUp = deal.dealt.length === 2;
     const sb = deal.smallBlind;
     const bb = deal.bigBlind;
+    // Antes first: into the pot and the hand total, never the street bet. A
+    // stack smaller than the ante is all-in for what it has (and posts no blind).
+    this.handAntes = 0;
+    this.handAnteAllIns = 0;
+    if (this.cfg.ante > 0) {
+      for (const i of this.orderFromButton()) {
+        const s = this.seats[i]!;
+        const paid = Math.min(this.cfg.ante, s.stack);
+        s.stack -= paid;
+        s.hand += paid;
+        this.pot += paid;
+        this.committedThisHand += paid;
+        this.handAntes += paid;
+        if (s.stack === 0) {
+          s.status = 'ALL_IN';
+          this.handAnteAllIns += 1;
+        }
+      }
+    }
     for (const [i, blind] of [
       [sb, this.cfg.sb],
       [bb, this.cfg.bb],
@@ -701,6 +725,11 @@ function compareSettlement(
   );
 
   stats.hands += 1;
+  const antes = t.handLog!.actions.filter((a) => a.type === 'POST_ANTE');
+  same('hand log antes', antes.length > 0, m.cfg.ante > 0 && m.handAntes > 0);
+  same('hand log ante Σ', antes.reduce((sum, a) => sum + a.amountCents, 0), m.handAntes);
+  if (antes.length > 0) stats.anteHands += 1;
+  stats.anteAllIns += m.handAnteAllIns;
   if (showdown) stats.showdowns += 1;
   else stats.uncontested += 1;
   if (expected.pots.length > 1) stats.sidePotHands += 1;
@@ -732,6 +761,8 @@ interface Stats {
   illegalRejected: number;
   reopenBlocked: number;
   shortAllIns: number;
+  anteHands: number;
+  anteAllIns: number;
   loneActorDecisions: number;
   standUpsMidHand: number;
   standUpsAllIn: number;
@@ -772,16 +803,20 @@ function runTable(tableNo: number, seed: number, budget: number, stats: Stats): 
     [100, 100],
     [10, 25],
   ] as const);
-  const rakePercent = pick([0, 0, 0, 1, 2.5, 5, 10]);
+  const rakeBps = pick([0, 0, 0, 50, 100, 250, 500, 1000]);
   const rakeCap = pick([undefined, 0, 3, bb, 5 * bb, 500]);
   const paced = chance(0.5);
+  // Half the tables play with an ante: tiny, odd, half a BB, a full BB, or huge
+  // (2–10 BB, so short stacks go all-in on the ante itself).
+  const ante = chance(0.5) ? 0 : pick([1, 3, Math.max(1, Math.floor(bb / 2)), bb, 2 * bb, 10 * bb]);
   const cfg: ModelConfig = {
     seats: seatCount,
     sb,
     bb,
+    ante,
     potLimit: omaha,
     paced,
-    rakeBps: Math.round(rakePercent * 100),
+    rakeBps,
     rakeCap,
   };
   const game = omaha ? `PLO${holeCount}` : 'NLH';
@@ -789,9 +824,10 @@ function runTable(tableNo: number, seed: number, budget: number, stats: Stats): 
   const t = new PokerTable({
     smallBlind: sb,
     bigBlind: bb,
+    ante,
     maxSeats: seatCount,
     holeCardsPerPlayer: holeCount,
-    rakePercent,
+    rakeBps,
     rakeCap,
     pacedRunout: paced,
     shuffle: seededShuffle(rand),
@@ -1046,7 +1082,7 @@ function runTable(tableNo: number, seed: number, budget: number, stats: Stats): 
   } catch (err) {
     throw new Error(
       `[engine fuzz] FUZZ_SEED=${SEED} table #${tableNo} (seed ${seed}) ${game} ${seatCount}-max ` +
-        `blinds ${sb}/${bb} rake ${rakePercent}% cap ${String(rakeCap)} paced=${paced}, after ${played} hands:\n` +
+        `blinds ${sb}/${bb} ante ${ante} rake ${rakeBps}bps cap ${String(rakeCap)} paced=${paced}, after ${played} hands:\n` +
         `  ${(err as Error).message}\n  last operations:\n    ${trace.join('\n    ')}`,
     );
   }
@@ -1060,7 +1096,7 @@ describe('engine fuzz: random hands vs an independent model', () => {
       const stats: Stats = {
         tables: 0, hands: 0, showdowns: 0, uncontested: 0, sidePotHands: 0, maxPots: 0, chops: 0,
         oddCentSplits: 0, uncalledReturned: 0, rakedHands: 0, actions: 0, illegalRejected: 0,
-        reopenBlocked: 0, shortAllIns: 0, loneActorDecisions: 0, standUpsMidHand: 0, standUpsAllIn: 0, standUpRefunds: 0,
+        reopenBlocked: 0, shortAllIns: 0, anteHands: 0, anteAllIns: 0, loneActorDecisions: 0, standUpsMidHand: 0, standUpsAllIn: 0, standUpRefunds: 0,
         pacedPauses: 0, refusedStarts: 0, byGame: {}, byPlayers: {},
       };
       console.log(`[engine fuzz] FUZZ_SEED=${SEED} FUZZ_HANDS=${HANDS}`);
@@ -1093,6 +1129,8 @@ describe('engine fuzz: random hands vs an independent model', () => {
         expect(stats.illegalRejected).toBeGreaterThan(5_000);
         expect(stats.reopenBlocked).toBeGreaterThan(50);
         expect(stats.shortAllIns).toBeGreaterThan(200);
+        expect(stats.anteHands).toBeGreaterThan(1_000);
+        expect(stats.anteAllIns).toBeGreaterThan(50);
         expect(stats.loneActorDecisions).toBeGreaterThan(200);
         expect(stats.standUpsMidHand).toBeGreaterThan(500);
         expect(stats.standUpsAllIn).toBeGreaterThan(30);

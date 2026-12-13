@@ -18,7 +18,7 @@ export interface SeatSpec {
 export function awardable(
   seats: SeatSpec[],
   board: string,
-  opts: { rakePercent: number; rakeCap?: number; button?: number; holeCards?: number; bigBlind?: number },
+  opts: { rakeBps: number; rakeCap?: number; button?: number; holeCards?: number; bigBlind?: number },
 ): AwardableTable {
   return {
     seats: seats.map((s, index) => ({
@@ -33,7 +33,7 @@ export function awardable(
     bigBlind: opts.bigBlind ?? 100,
     dealerButtonPosition: opts.button ?? 0,
     lastHandResult: null,
-    rakePercent: opts.rakePercent,
+    rakeBps: opts.rakeBps,
     rakeCap: opts.rakeCap ?? 0,
     holeCardsPerPlayer: opts.holeCards ?? 2,
   };

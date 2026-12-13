@@ -6,8 +6,8 @@ import {
   calculateLivePots,
   findUncalledBet,
   type LivePotContributor,
-  percentToBasisPoints,
-  RAKE_PERCENT,
+  assertRakeBps,
+  DEFAULT_RAKE_BPS,
 } from './HandEvaluator';
 import { type HandActionKind, type HandLog, streetOf } from './handLog';
 import { assertCents } from './money';
@@ -79,13 +79,15 @@ export class PokerTable {
   readonly tableId: string;
   readonly smallBlind: number;
   readonly bigBlind: number;
+  /** Ante per dealt-in player, in cents; 0 = none. See `PokerTableConfig.ante`. */
+  readonly ante: number;
   readonly maxSeats: number;
   /** 2 for hold'em; 4/5/6 for the Omaha family. See `PokerTableConfig`. */
   readonly holeCardsPerPlayer: number;
   /** Pot-limit betting (PLO by default — see `PokerTableConfig.potLimit`). */
   readonly potLimit: boolean;
-  /** Rake percentage of the pot, 0–100 (`Table.fee`). See `computeRake`. */
-  readonly rakePercent: number;
+  /** Rake in basis points (`Table.feeBps`, 500 = 5%). See `computeRake`. */
+  readonly rakeBps: number;
   /** See `PokerTableConfig.pacedRunout`. */
   readonly pacedRunout: boolean;
   /** Max rake per hand, in cents (`Table.feeCap`); `0` ⇒ uncapped, `undefined` ⇒ legacy cap. */
@@ -199,15 +201,8 @@ export class PokerTable {
     if (config.smallBlind > config.bigBlind) {
       throw new Error('smallBlind cannot exceed bigBlind');
     }
-    if (
-      config.rakePercent !== undefined &&
-      (config.rakePercent < 0 || config.rakePercent > 100)
-    ) {
-      throw new Error('rakePercent must be between 0 and 100');
-    }
-    if (config.rakePercent !== undefined) {
-      percentToBasisPoints(config.rakePercent); // throws on >2 decimals
-    }
+    if (config.ante !== undefined) assertCents(config.ante, 'ante');
+    if (config.rakeBps !== undefined) assertRakeBps(config.rakeBps);
     if (config.rakeCap !== undefined) {
       assertCents(config.rakeCap, 'rakeCap');
     }
@@ -224,10 +219,11 @@ export class PokerTable {
       config.tableId ?? `table_${Math.random().toString(36).slice(2, 10)}`;
     this.smallBlind = config.smallBlind;
     this.bigBlind = config.bigBlind;
+    this.ante = config.ante ?? 0;
     this.maxSeats = config.maxSeats ?? 6;
     this.holeCardsPerPlayer = config.holeCardsPerPlayer ?? 2;
     this.potLimit = config.potLimit ?? this.holeCardsPerPlayer > 2;
-    this.rakePercent = config.rakePercent ?? RAKE_PERCENT * 100;
+    this.rakeBps = config.rakeBps ?? DEFAULT_RAKE_BPS;
     this.rakeCap = config.rakeCap;
     this.pacedRunout = config.pacedRunout ?? false;
     this.shuffleDeck = config.shuffle ?? secureShuffle;
@@ -684,6 +680,7 @@ export class PokerTable {
         })),
       actions: [],
     };
+    this.postAntes();
     this.postBlinds(plan);
 
     // If the blinds alone left nobody with a decision (everyone all-in, or the
@@ -1280,12 +1277,35 @@ export class PokerTable {
     }
   }
 
+  /**
+   * Every dealt-in player antes, before the blinds, clockwise from the seat
+   * left of the button. The ante goes straight into the pot and into the
+   * player's hand total (`committedThisHand`) — so it counts toward the pots
+   * that player can win — but not into the street bet: the blinds and calls
+   * are on top of it. A stack smaller than the ante goes all-in for what it
+   * has (and then posts no blind). Integer cents; nothing is rounded.
+   */
+  private postAntes(): void {
+    if (this.ante <= 0) return;
+    for (const seat of this.activeOrderFromButton().map((i) => this.seatAt(i))) {
+      const paid = Math.min(this.ante, seat.stack);
+      if (paid <= 0) continue;
+      seat.stack -= paid;
+      seat.committedThisHand += paid;
+      this.pot += paid;
+      this.logAction(seat, 'POST_ANTE', paid);
+      if (seat.stack === 0) seat.status = SeatStatus.ALL_IN;
+    }
+  }
+
   private postBlind(
     seatIndex: number,
     blind: number,
     kind: 'POST_SB' | 'POST_BB',
   ): void {
     const seat = this.seatAt(seatIndex);
+    // All-in on the ante: nothing left to post.
+    if (seat.stack === 0) return;
     const paid = this.commitChips(seat, blind);
     this.logAction(seat, kind, paid);
     if (seat.stack === 0) {

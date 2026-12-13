@@ -86,7 +86,7 @@ export function tableWith(
     smallBlind: 50,
     bigBlind: 100,
     maxSeats: Math.max(stacks.length, 2),
-    rakePercent: 0,
+    rakeBps: 0,
     rakeCap: 0,
     ...config,
   });

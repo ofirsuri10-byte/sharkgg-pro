@@ -69,7 +69,7 @@ describe('Omaha — must use exactly 2 hole cards + 3 board cards', () => {
         { stack: 0, committed: 1_000, hole: 'Kc Kd 7s 6s' },
       ],
       board,
-      { rakePercent: 0, holeCards: 4 },
+      { rakeBps: 0, holeCards: 4 },
     );
     const r = awardPots(t);
     expect(r.awards[0]!.winnerSeatIndexes).toEqual([1]);

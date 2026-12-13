@@ -483,7 +483,7 @@ describe('E1 — fuzz: chips always balance', () => {
       const paced = seed % 2 === 0;
       const t = tableWith(
         Array.from({ length: n }, () => 300 + ri(20_000)),
-        { rakePercent: rake, rakeCap: 0, pacedRunout: paced, shuffle: seededShuffle(rand) },
+        { rakeBps: rake * 100, rakeCap: 0, pacedRunout: paced, shuffle: seededShuffle(rand) },
       );
       let total = chipsOnTable(t);
       let gone = 0; // cashed out by players who stood up

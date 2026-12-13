@@ -32,7 +32,7 @@ describe('settlement (ported from check:money)', () => {
         { stack: 0, committed: 92_227, hole: '7c 2d' },
       ],
       'Ad Kc 9h 5s 3d',
-      { rakePercent: 6.5, button: 1 },
+      { rakeBps: 650, button: 1 },
     );
     const r = awardPots(t);
     expect(r.rake).toBe(11_989);
@@ -48,7 +48,7 @@ describe('settlement (ported from check:money)', () => {
         { stack: 0, committed: 200, hole: '', folded: true },
       ],
       'Ad Kc 9h',
-      { rakePercent: 5 },
+      { rakeBps: 500 },
     );
     const r = awardUncontested(t);
     expect(r.uncalledReturned).toEqual({ seatIndex: 0, amount: 800 });
@@ -83,7 +83,7 @@ describe('fuzz: full hands through PokerTable conserve chips to the cent', () =>
         smallBlind: 5 + (game % 3),
         bigBlind: 10 + (game % 7),
         maxSeats: 6,
-        rakePercent: [0, 2.5, 5, 6.5, 10][game % 5]!,
+        rakeBps: [0, 250, 500, 650, 1000][game % 5]!,
         rakeCap: game % 2 === 0 ? 0 : 250,
         holeCardsPerPlayer: game % 4 === 0 ? 4 : 2,
         pacedRunout: game % 2 === 1,

@@ -171,6 +171,12 @@ export interface PokerTableConfig {
   /** Blinds, in cents (like every engine amount — see `money.ts`). */
   smallBlind: number;
   bigBlind: number;
+  /**
+   * Ante per dealt-in player, in cents. Posted before the blinds, straight
+   * into the pot (it is not part of the street bet). A stack smaller than the
+   * ante goes all-in for what it has. Defaults to 0 (no ante).
+   */
+  ante?: number;
   /** Defaults to 6 (6-max NLH). */
   maxSeats?: number;
   /**
@@ -186,12 +192,13 @@ export interface PokerTableConfig {
    */
   potLimit?: boolean;
   /**
-   * Rake percentage of the pot, 0–100 (the table's `Table.fee`). Omitted ⇒ the
-   * engine's legacy default (`RAKE_PERCENT` = 5%).
+   * Rake in **basis points**, a whole number 0–10000 (the table's
+   * `Table.feeBps`: 500 = 5%, 50 = 0.5%). Omitted ⇒ the engine's legacy
+   * default (`DEFAULT_RAKE_BPS` = 5%).
    */
-  rakePercent?: number;
+  rakeBps?: number;
   /**
-   * Max rake per hand, in **cents** (the table's `Table.feeCap` × 100). Omitted
+   * Max rake per hand, in **cents** (the table's `Table.feeCapCents`). Omitted
    * ⇒ the legacy default cap (`RAKE_CAP_BIG_BLINDS` × bigBlind). `0` ⇒
    * explicitly uncapped — pass this through whenever the value comes from a
    * real `Table` row, never leave it `undefined` just because `feeCap` is 0.

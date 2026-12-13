@@ -394,7 +394,7 @@ describe('E3 — fuzz: nobody skips or repeats a big blind, chips always balance
       const paced = seed % 2 === 0;
       const t = tableWith(
         Array.from({ length: n }, () => 500_000 + ri(20_000)),
-        { rakePercent: seed % 3 === 0 ? 5 : 0, rakeCap: 0, pacedRunout: paced, shuffle: seededShuffle(rand) },
+        { rakeBps: seed % 3 === 0 ? 500 : 0, rakeCap: 0, pacedRunout: paced, shuffle: seededShuffle(rand) },
       );
       let total = chipsOnTable(t);
       let gone = 0;

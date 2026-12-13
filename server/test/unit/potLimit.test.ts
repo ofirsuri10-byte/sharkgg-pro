@@ -10,7 +10,7 @@ function make(holeCards: number, stacks = [1_000_000, 1_000_000, 1_000_000], pot
     maxSeats: 3,
     holeCardsPerPlayer: holeCards,
     potLimit,
-    rakePercent: 0,
+    rakeBps: 0,
     rakeCap: 0,
   });
   stacks.forEach((s, i) => t.sitDown(`p${i}`, i, s));

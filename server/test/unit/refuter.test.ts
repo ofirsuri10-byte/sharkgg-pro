@@ -37,7 +37,7 @@ function mk(stacks: readonly number[], cfg: Partial<PokerTableConfig> = {}): Pok
     smallBlind: 50,
     bigBlind: 100,
     maxSeats: Math.max(2, stacks.length),
-    rakePercent: 0,
+    rakeBps: 0,
     rakeCap: 0,
     ...cfg,
   });
@@ -555,7 +555,7 @@ describe('refuter — pots', () => {
   });
 
   it('walk: BB gets the SB only, 50 of his own blind is "uncalled", nothing raked', () => {
-    const t = mk([1_000, 1_000, 1_000], { rakePercent: 5 });
+    const t = mk([1_000, 1_000, 1_000], { rakeBps: 500 });
     t.startHand();
     go(t, 0, A.FOLD);
     go(t, 1, A.FOLD);
@@ -612,7 +612,7 @@ describe('refuter — pots', () => {
 describe('refuter — rake', () => {
   it('preflop all-in that runs the board IS raked; cap applies once per hand', () => {
     const t = mk([10_000, 10_000], {
-      rakePercent: 5,
+      rakeBps: 500,
       rakeCap: 300,
       shuffle: riggedDeck([1, 0], { 1: 'As Ah', 0: '7c 2d' }, 'Kd Qd 9s 5h 3c'),
     });
@@ -624,7 +624,7 @@ describe('refuter — rake', () => {
   });
 
   it('flop bet, everyone folds: the returned bet is not raked, the pot is', () => {
-    const t = mk([10_000, 10_000], { rakePercent: 5, rakeCap: 0 });
+    const t = mk([10_000, 10_000], { rakeBps: 500, rakeCap: 0 });
     t.startHand();
     go(t, 0, A.CALL);
     go(t, 1, A.CHECK);
@@ -635,7 +635,7 @@ describe('refuter — rake', () => {
   });
 
   it('preflop all-in, opponent leaves during the paced pause before the flop: no flop, no drop', () => {
-    const t = mk([1_000, 1_000], { rakePercent: 5, pacedRunout: true });
+    const t = mk([1_000, 1_000], { rakeBps: 500, pacedRunout: true });
     t.startHand();
     go(t, 0, A.RAISE, 1_000);
     go(t, 1, A.CALL);
@@ -651,7 +651,7 @@ describe('refuter — rake', () => {
 
   it('odd-cent rake across a main and a side pot balances to the cent', () => {
     const t = mk([333, 1_777, 1_777], {
-      rakePercent: 3.33,
+      rakeBps: 333,
       rakeCap: 0,
       shuffle: riggedDeck([1, 2, 0], { 1: 'Ks Kh', 2: 'Kc Kd', 0: 'As Ah' }, 'Qd Jd 8s 5h 3c'),
     });
@@ -952,7 +952,7 @@ describe('refuter — stand-up mid-hand', () => {
 
   it('paced runout: leaving during every pause conserves chips and ends cleanly', () => {
     for (const leaveAt of [HandPhase.PRE_FLOP, HandPhase.FLOP, HandPhase.TURN, HandPhase.RIVER]) {
-      const t = mk([500, 800, 1_200], { pacedRunout: true, rakePercent: 5 });
+      const t = mk([500, 800, 1_200], { pacedRunout: true, rakeBps: 500 });
       t.startHand();
       go(t, 0, A.RAISE, 500);
       go(t, 1, A.RAISE, 800);
@@ -973,7 +973,7 @@ describe('refuter — stand-up mid-hand', () => {
   });
 
   it('paced: river pause after real betting, one of two leaves → other wins, raked once', () => {
-    const t = mk([1_000, 1_000], { pacedRunout: true, rakePercent: 5, rakeCap: 0 });
+    const t = mk([1_000, 1_000], { pacedRunout: true, rakeBps: 500, rakeCap: 0 });
     t.startHand();
     go(t, 0, A.CALL);
     go(t, 1, A.CHECK);
@@ -1104,7 +1104,7 @@ function fuzz(seed: number, o: FuzzOpts): void {
     bigBlind: 100,
     maxSeats: n,
     holeCardsPerPlayer: o.hole,
-    rakePercent: o.rake,
+    rakeBps: o.rake * 100,
     rakeCap: o.rake ? 250 : 0,
     pacedRunout: o.paced,
     shuffle: seededShuffle(rand),

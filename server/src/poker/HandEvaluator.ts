@@ -532,15 +532,17 @@ function sameSeats(a: readonly number[], b: readonly number[]): boolean {
 /*  Rake                                                                      */
 /* -------------------------------------------------------------------------- */
 
-/** Legacy default rake fraction, used only when a table doesn't specify one. */
-export const RAKE_PERCENT = 0.05;
+/** Legacy default rake (5%) in basis points, used only when a table doesn't specify one. */
+export const DEFAULT_RAKE_BPS = 500;
+/** Highest rake a table may configure: 100% in basis points. */
+export const MAX_RAKE_BPS = 10_000;
 /** Legacy default rake cap, in big blinds, used only when a table doesn't specify one. */
 export const RAKE_CAP_BIG_BLINDS = 3;
 
 /**
  * Rake for one finished hand, in cents (see `money.ts`), exact to the cent.
  *
- *   rake = floor(potCents × rakePercent / 100), then min(cap, pot)
+ *   rake = floor(potCents × rakeBps / 10000), then min(cap, pot)
  *
  * **Sub-cent rule: round down.** Whatever fraction of a cent the percentage
  * produces stays with the player — the house never takes more than the
@@ -552,8 +554,9 @@ export const RAKE_CAP_BIG_BLINDS = 3;
  * all-in still runs the board out, so it *is* raked. (Sprint 19 had briefly
  * raked preflop folds too.)
  *
- * `rakePercent` is the table's `Table.fee` (0–100; up to 2 decimals are
- * honoured exactly). `rakeCap` is the table's `Table.feeCap` **in cents**:
+ * `rakeBps` is the table's `Table.feeBps`: a whole number of basis points
+ * (500 = 5%, 50 = 0.5%), so every 0.5% step is exact. `rakeCap` is the
+ * table's `Table.feeCapCents`:
  * `0` ⇒ uncapped; `undefined` ⇒ the legacy `RAKE_CAP_BIG_BLINDS × bigBlind`.
  * The result is always clamped to `potCents`.
  */
@@ -561,14 +564,15 @@ export function computeRake(
   potCents: number,
   communityCardCount: number,
   bigBlind: number,
-  rakePercent: number = RAKE_PERCENT * 100,
+  rakeBps: number = DEFAULT_RAKE_BPS,
   rakeCap?: number,
 ): number {
-  if (communityCardCount < 3 || potCents <= 0 || bigBlind <= 0 || rakePercent <= 0) {
+  assertRakeBps(rakeBps);
+  if (communityCardCount < 3 || potCents <= 0 || bigBlind <= 0 || rakeBps === 0) {
     return 0;
   }
-  const basisPoints = percentToBasisPoints(rakePercent);
-  const pct = Number((BigInt(potCents) * BigInt(basisPoints)) / 10_000n);
+  // BigInt: exact for any pot; the quotient is floored (sub-cent stays with the players).
+  const pct = Number((BigInt(potCents) * BigInt(rakeBps)) / 10_000n);
   const cap =
     rakeCap === undefined
       ? RAKE_CAP_BIG_BLINDS * bigBlind
@@ -578,16 +582,11 @@ export function computeRake(
   return Math.min(pct, cap, potCents);
 }
 
-/**
- * `5` → 500, `2.5` → 250. Config only (never money), and rejects anything
- * finer than 0.01% rather than silently rounding it.
- */
-export function percentToBasisPoints(percent: number): number {
-  const bps = Math.round(percent * 100);
-  if (!Number.isFinite(percent) || Math.abs(bps - percent * 100) > 1e-6) {
-    throw new Error(`rake percent must have at most 2 decimals, got ${percent}`);
+/** Throws unless `bps` is a whole number of basis points in 0..10000. */
+export function assertRakeBps(bps: number): void {
+  if (!Number.isSafeInteger(bps) || bps < 0 || bps > MAX_RAKE_BPS) {
+    throw new Error(`rakeBps must be a whole number 0–${MAX_RAKE_BPS}, got ${bps}`);
   }
-  return bps;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -613,8 +612,8 @@ export interface AwardableTable {
   /** Odd-cent split remainders go to the first winner left of this seat. */
   dealerButtonPosition: number;
   lastHandResult: HandResult | null;
-  /** This table's configured rake — see `computeRake`. */
-  rakePercent: number;
+  /** This table's configured rake in basis points — see `computeRake`. */
+  rakeBps: number;
   /** Rake cap in cents; `0` ⇒ uncapped, `undefined` ⇒ legacy cap. */
   rakeCap?: number;
   /**
@@ -785,7 +784,7 @@ function settleHand(
     potTotal,
     table.communityCards.length,
     table.bigBlind,
-    table.rakePercent,
+    table.rakeBps,
     table.rakeCap,
   );
   const rakeByPot = allocateRake(rake, pots);

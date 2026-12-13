@@ -18,6 +18,7 @@ import { HandPhase } from './types';
 export type HandStreetName = 'PREFLOP' | 'FLOP' | 'TURN' | 'RIVER' | 'SHOWDOWN';
 
 export type HandActionKind =
+  | 'POST_ANTE'
   | 'POST_SB'
   | 'POST_BB'
   | 'POST_STRADDLE'
@@ -120,6 +121,8 @@ export function computeHandStatFlags(
   let foldedPreflop = false;
   for (const a of actions) {
     if (a.street !== 'PREFLOP') break;
+    // Antes are forced, never voluntary (no VPIP), and are not a street bet.
+    if (a.type === 'POST_ANTE') continue;
     if (a.type === 'POST_SB' || a.type === 'POST_BB' || a.type === 'POST_STRADDLE') {
       currentBet = Math.max(currentBet, a.totalBetCents);
       continue;

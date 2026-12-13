@@ -66,7 +66,7 @@ describe('awardPots — side pots with multiple all-ins', () => {
         { stack: 5_000, committed: 3_000, hole: 'Qs Qd' }, // worst, covers
       ],
       '2c 7h 9d Tc 3s',
-      { rakePercent: 0 },
+      { rakeBps: 0 },
     );
     const r = awardPots(t);
     expectBalanced(t, 7_000, r);
@@ -88,7 +88,7 @@ describe('awardPots — side pots with multiple all-ins', () => {
         { stack: 0, committed: 300, hole: '2c 3h', folded: true },
       ],
       'As 8d 7s 4c 2d',
-      { rakePercent: 5, button: 5 },
+      { rakeBps: 500, button: 5 },
     );
     const r = awardPots(t);
     expectBalanced(t, 12_800, r);
@@ -103,7 +103,7 @@ describe('awardPots — side pots with multiple all-ins', () => {
         { stack: 0, committed: 2_000, hole: 'Ks Kd', allIn: true },
       ],
       '2c 7h 9d Tc 3s',
-      { rakePercent: 5 },
+      { rakeBps: 500 },
     );
     const r = awardPots(t);
     expectBalanced(t, 12_000, r);
@@ -114,7 +114,7 @@ describe('awardPots — side pots with multiple all-ins', () => {
 });
 
 describe('awardPots — split pots and odd cents', () => {
-  const chop = (button: number, committed = [334, 333, 334], rakePercent = 0) =>
+  const chop = (button: number, committed = [334, 333, 334], rakeBps = 0) =>
     awardable(
       [
         { stack: 0, committed: committed[0]!, hole: '2c 3d' },
@@ -122,7 +122,7 @@ describe('awardPots — split pots and odd cents', () => {
         { stack: 0, committed: committed[2]!, hole: '2h 3s' },
       ],
       'Ts Jh Qd Kc Ah',
-      { rakePercent, button },
+      { rakeBps, button },
     );
 
   it('even split: both winners get exactly half', () => {
@@ -157,7 +157,7 @@ describe('awardPots — split pots and odd cents', () => {
         { stack: 0, committed: 1, hole: '6h 7s', folded: true }, // 1 cent dead money
       ],
       'Ts Jh Qd Kc Ah',
-      { rakePercent: 0, button: 3 },
+      { rakeBps: 0, button: 3 },
     );
     const r = awardPots(t);
     expectBalanced(t, 1_000, r);
@@ -169,7 +169,7 @@ describe('awardPots — split pots and odd cents', () => {
   });
 
   it('raked split: gross and net both split with the same odd-cent order, rake ≥ 0 each', () => {
-    const t = chop(0, [334, 333, 334], 5);
+    const t = chop(0, [334, 333, 334], 500);
     const r = awardPots(t);
     expectBalanced(t, 1_001, r);
     expect(r.rake).toBe(50);
@@ -187,7 +187,7 @@ describe('awardPots — split pots and odd cents', () => {
         { stack: 0, committed: 3_001, hole: 'Kc Kh' },
       ],
       '2c 7h 9d Tc 3s',
-      { rakePercent: 0, button: 0 },
+      { rakeBps: 0, button: 0 },
     );
     const r = awardPots(t);
     expectBalanced(t, 7_002, r);

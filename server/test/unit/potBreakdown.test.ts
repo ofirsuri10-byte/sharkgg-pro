@@ -16,13 +16,13 @@ import { cards, seededRandom } from '../helpers/cards';
 /** Seats `p0..pN` in seat order. 3-handed: p0 button, p1 SB, p2 BB, p0 acts first. */
 function make(
   stacks: number[],
-  opts: { sb?: number; bb?: number; rakePercent?: number; paced?: boolean } = {},
+  opts: { sb?: number; bb?: number; rakeBps?: number; paced?: boolean } = {},
 ): PokerTable {
   const t = new PokerTable({
     smallBlind: opts.sb ?? 50,
     bigBlind: opts.bb ?? 100,
     maxSeats: stacks.length,
-    rakePercent: opts.rakePercent ?? 0,
+    rakeBps: opts.rakeBps ?? 0,
     rakeCap: 0,
     pacedRunout: opts.paced ?? false,
   });
@@ -300,7 +300,7 @@ describe('table state pots — settled hand', () => {
   });
 
   it('rake: pots and shares stay gross and even, the stacks receive the net', () => {
-    const t = make([1_000, 1_000, 1_000], { sb: 25, bb: 50, rakePercent: 5, paced: true });
+    const t = make([1_000, 1_000, 1_000], { sb: 25, bb: 50, rakeBps: 500, paced: true });
     act(t, A.CALL);
     act(t, A.FOLD);
     checkDownToRiver(t);
@@ -361,7 +361,7 @@ describe('fuzz: pots always add up', () => {
       const players = 2 + pick(4);
       const stacks = Array.from({ length: players }, () => 101 + pick(3_000));
       const start = stacks.reduce((a, b) => a + b, 0);
-      const t = make(stacks, { sb: 1 + pick(50), bb: 51 + pick(50), rakePercent: pick(2) * 5, paced: rnd() < 0.5 });
+      const t = make(stacks, { sb: 1 + pick(50), bb: 51 + pick(50), rakeBps: pick(2) * 500, paced: rnd() < 0.5 });
       let maxPots = 0;
 
       for (let step = 0; step < 500 && t.handInProgress; step++) {

@@ -15,13 +15,13 @@ import {
   SeatStatus,
 } from '../../src/poker';
 
-function table(stacks: number[], rakePercent = 0): PokerTable {
+function table(stacks: number[], rakeBps = 0): PokerTable {
   const t = new PokerTable({
     tableId: 't1',
     smallBlind: 100,
     bigBlind: 200,
     maxSeats: stacks.length,
-    rakePercent,
+    rakeBps,
     rakeCap: 0,
   });
   stacks.forEach((s, i) => t.sitDown(`p${i}`, i, s));
@@ -110,7 +110,7 @@ describe('PokerTable hand log', () => {
 describe('pot reconstruction (side pots + rake)', () => {
   it('rebuilds main + side pot, eligible players, winners and rake; chips are conserved', () => {
     for (let run = 0; run < 50; run++) {
-      const t = table([5_000, 10_000, 20_000], 5);
+      const t = table([5_000, 10_000, 20_000], 500);
       // Everyone shoves.
       while (t.handInProgress && t.currentTurn >= 0) t.playerAction(toAct(t), A.RAISE, 1_000_000);
       expect(t.handInProgress).toBe(false);
@@ -150,7 +150,7 @@ describe('pot reconstruction (side pots + rake)', () => {
   });
 
   it('records God Mode bots like anyone else', () => {
-    const t = new PokerTable({ tableId: 't1', smallBlind: 100, bigBlind: 200, maxSeats: 2, rakePercent: 0, rakeCap: 0 });
+    const t = new PokerTable({ tableId: 't1', smallBlind: 100, bigBlind: 200, maxSeats: 2, rakeBps: 0, rakeCap: 0 });
     t.sitDown('mock-bot', 0, 10_000);
     t.sitDown('p1', 1, 10_000);
     t.startHand();

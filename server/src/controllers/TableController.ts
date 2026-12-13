@@ -203,6 +203,14 @@ const MOCK_THINK_MAX_MS = 3_000;
 interface LiveTable {
   table: PokerTable;
   clubId: string;
+  /**
+   * Auto Start (`Table.autoStartPlayers`): a table that is not dealing waits
+   * for this many funded players before its first hand. Once it is dealing it
+   * keeps going with 2+, like ClubGG; it re-arms when it stops (under 2).
+   */
+  autoStartPlayers: number;
+  /** True from the first hand dealt until the table runs out of players. */
+  dealing: boolean;
   /** Seconds a player has to act (from `Table.actionTime`). */
   actionTimeSec: number;
   /** Buy-in bounds, in cents. */
@@ -409,6 +417,8 @@ async function getOrCreateLiveTable(tableId: string): Promise<LiveTable> {
       buyInMaxCents: true,
       feeBps: true,
       feeCapCents: true,
+      anteCents: true,
+      autoStartPlayers: true,
       maxPlayers: true,
       actionTime: true,
       status: true,
@@ -450,6 +460,8 @@ async function getOrCreateLiveTable(tableId: string): Promise<LiveTable> {
 
   const live: LiveTable = {
     clubId: row.clubId,
+    autoStartPlayers: clamp(row.autoStartPlayers, 2, maxSeats),
+    dealing: false,
     actionTimeSec: clamp(
       row.actionTime,
       ACTION_TIME_MIN_SEC,
@@ -481,6 +493,8 @@ async function getOrCreateLiveTable(tableId: string): Promise<LiveTable> {
       pacedRunout: true,
       smallBlind: centsFromDb(row.smallBlindCents),
       bigBlind: centsFromDb(row.bigBlindCents),
+      // Posted by every dealt-in player before the blinds (0 = none).
+      ante: centsFromDb(row.anteCents),
       maxSeats,
       // Drives both dealing (hole cards per player) and, for Omaha, showdown
       // evaluation rules — see `PokerTableConfig.holeCardsPerPlayer`.
@@ -488,7 +502,7 @@ async function getOrCreateLiveTable(tableId: string): Promise<LiveTable> {
       // `Table.feeBps` / `Table.feeCapCents` drive rake.
       // The cap is always passed — a real row's `0` means uncapped, never
       // "not configured" (see `PokerTableConfig.rakeCap`).
-      rakePercent: row.feeBps / 100,
+      rakeBps: row.feeBps,
       rakeCap: centsFromDb(row.feeCapCents),
     }),
   };
@@ -955,8 +969,14 @@ function tryStartHand(table: PokerTable): boolean {
   // Still in the post-award hold — the pending timer deals the next hand.
   // (Previously a sit-down / sit-in / bot seat here cut the win moment short.)
   if (nextHandTimers.has(table.tableId)) return false;
-  if (seatedFundedCount(table) < 2) return false;
+  const funded = seatedFundedCount(table);
+  if (funded < 2) {
+    if (live) live.dealing = false;
+    return false;
+  }
+  if (live && !live.dealing && funded < live.autoStartPlayers) return false;
   table.startHand();
+  if (live) live.dealing = true;
   if (live) {
     // Dead money only ever belongs to the hand it was left in.
     live.departedThisHand.clear();

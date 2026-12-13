@@ -34,7 +34,7 @@ function newTable(players: number, holeCards: number, paced: boolean): PokerTabl
     bigBlind: 10_000,
     maxSeats: players,
     holeCardsPerPlayer: holeCards,
-    rakePercent: 5,
+    rakeBps: 500,
     rakeCap: 0,
     pacedRunout: paced,
   });
