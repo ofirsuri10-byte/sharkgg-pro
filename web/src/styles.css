@@ -1550,8 +1550,8 @@ img, svg { -webkit-user-drag: none; }
 
 /* 2. Club info block */
 .lb-info { background: #000; padding: 16px; display: flex; gap: 14px; align-items: flex-start; }
-/* Column grows past the 80px logo only if the level badge needs it, so the badge (and its hexagon) never leaves the screen. */
-.lb-logo-col { flex: none; min-width: 80px; display: flex; flex-direction: column; align-items: flex-start; }
+/* Logo column: the 80px logo with the smaller Free Level badge under it, inside the same width. */
+.lb-logo-col { flex: none; width: 80px; display: flex; flex-direction: column; align-items: flex-start; }
 .lb-logo {
   position: relative; width: 80px; height: 80px; border-radius: 12px;
   background: linear-gradient(180deg, #0b6b1e, #1fae3b);
@@ -1570,41 +1570,38 @@ img, svg { -webkit-user-drag: none; }
 }
 .lb-pen-logo { position: absolute; top: -7px; right: -7px; z-index: 1; }
 .lb-level {
-  position: relative; margin: 10px 0 0 9px; height: 24px; min-width: 71px;
-  padding: 0 10px 0 22px; border-radius: 12px; background: #2a2b2f;
+  position: relative; margin: 8px 0 0; height: 20px; width: 80px;
+  padding: 0 6px 0 20px; border-radius: 10px; background: #1e1f22;
   display: flex; align-items: center; justify-content: center;
-  color: #fff; font-size: 12px; font-weight: 700; white-space: nowrap;
+  color: #fff; font-size: 11px; font-weight: 500; white-space: nowrap;
 }
-.lb-hex { position: absolute; left: -9px; top: 50%; transform: translateY(-50%); }
+.lb-hex { position: absolute; left: 3px; top: 50%; transform: translateY(-50%); }
 
 .lb-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 7px; padding-top: 1px; }
 .lb-row1 { display: flex; align-items: center; gap: 8px; min-width: 0; height: 22px; }
 .lb-name { color: #fff; font-size: 16px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .lb-share { flex: none; width: 24px; height: 24px; padding: 0; border: 0; background: none; display: grid; place-items: center; }
-.lb-id { display: flex; align-items: center; gap: 6px; color: #fff; font-size: 13px; height: 18px; }
+.lb-id { display: flex; align-items: center; gap: 6px; color: #8e9299; font-size: 13px; height: 18px; }
 .lb-idpill {
   height: 16px; padding: 0 5px; border: 1px solid #6b6f76; border-radius: 4px;
   color: #a0a3a8; font-size: 11px; font-weight: 500; line-height: 14px;
 }
-.lb-counts { display: flex; gap: 16px; color: #8e9299; font-size: 13px; height: 18px; align-items: center; }
-.lb-counts b { color: #fff; font-weight: 500; margin-left: 4px; }
-/* ClubGG: compact pill that hugs the chip icon + balance. */
-.lb-bal {
-  align-self: flex-start; width: auto; max-width: 100%; height: 28px; border-radius: 16px; background: #1e1f22;
-  display: flex; align-items: center; gap: 8px; padding: 0 12px 0 5px;
-  color: #fff; font-size: 14px; font-weight: 500;
+.lb-counts { display: flex; gap: 18px; color: #8e9299; font-size: 13px; height: 18px; align-items: center; }
+.lb-counts b { color: #fff; font-weight: 700; margin-right: 4px; }
+/* ClubGG: two equal-width dark pills in one row; icon left, value right-aligned. */
+.lb-pills { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; min-width: 0; }
+.lb-pill {
+  min-width: 0; height: 26px; border-radius: 13px; background: #1e1f22;
+  display: flex; align-items: center; gap: 6px; padding: 0 10px 0 4px;
+  color: #fff; font-size: 13px; font-weight: 500;
 }
-.lb-bal .cgx-chip, .lb-credit .cgx-chip { flex: none; }
+.lb-pill .cgx-chip { flex: none; }
+.lb-pill .num { flex: 1; min-width: 0; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* Notice */
 .lb-notice { background: #000; padding: 0 16px 18px; position: relative; }
 .lb-notice-row { display: flex; align-items: center; gap: 8px; height: 24px; margin-bottom: 8px; }
 .lb-notice-label { color: #fff; font-size: 15px; font-weight: 500; }
-.lb-credit {
-  margin-left: auto; height: 24px; border-radius: 12px; background: #1e1f22;
-  display: flex; align-items: center; gap: 6px; padding: 0 10px 0 4px;
-  color: #fff; font-size: 13px; font-weight: 500;
-}
 .lb-notice-box {
   background: #1e1f22; border-radius: 10px; height: 78px; padding: 14px;
   color: #fff; font-size: 14px; line-height: 1.4; white-space: pre-wrap; overflow: hidden;

@@ -191,12 +191,21 @@ export function Lobby(props: {
             <span className="num">{me.displayId}</span>
           </div>
           <div className="lb-counts">
-            <span>Players <b className="num">{me.memberCount.toLocaleString('en-US')}</b></span>
-            <span>Tables <b className="num">{me.tableCount.toLocaleString('en-US')}</b></span>
+            <span><b className="num">{me.memberCount.toLocaleString('en-US')}</b> Players</span>
+            <span><b className="num">{me.tableCount.toLocaleString('en-US')}</b> Tables</span>
           </div>
-          <div className="lb-bal" data-chips>
-            <ChipRed size={20} />
-            <span className="num">{formatCents(me.chipsCents)}</span>
+          {/* ClubGG: two equal-width pills, icon at the left, value right-aligned. */}
+          <div className="lb-pills">
+            {credit != null && (
+              <div className="lb-pill lb-credit" data-credit>
+                <ChipC size={18} />
+                <span className="num">{credit}</span>
+              </div>
+            )}
+            <div className="lb-pill lb-bal" data-chips>
+              <ChipRed size={18} />
+              <span className="num">{formatCents(me.chipsCents)}</span>
+            </div>
           </div>
         </div>
       </section>
@@ -208,12 +217,6 @@ export function Lobby(props: {
             <button className="lb-pen" aria-label="Edit notice" onClick={() => setNoticeOpen(true)}>
               <Pencil />
             </button>
-          )}
-          {credit != null && (
-            <span className="lb-credit" data-credit>
-              <ChipC size={18} />
-              <span className="num">{credit}</span>
-            </span>
           )}
         </div>
         <div className={'lb-notice-box' + (expanded ? ' open' : '') + (me.notice ? '' : ' empty')} dir="auto">
@@ -438,7 +441,7 @@ function ShareNodes() {
 
 function LevelHex() {
   return (
-    <svg className="lb-hex" width="22" height="24" viewBox="0 0 22 24" aria-hidden>
+    <svg className="lb-hex" width="16" height="18" viewBox="0 0 22 24" aria-hidden>
       <defs>
         <linearGradient id="lbHexG" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" stopColor="#f4f6f8" />
