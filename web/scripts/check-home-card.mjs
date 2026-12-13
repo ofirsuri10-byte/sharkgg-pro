@@ -8,7 +8,7 @@
  * Serves web/dist with `vite preview`, opens the home screen in Chromium and
  * WebKit at 390x844 and 390x664 and fails when:
  *   - the card parts are missing (artwork, share, role badge, name, ID, pills),
- *   - the members / chip pills are wider than their content needs, or do not
+ *   - the players-now / tables pills are wider than their content needs, or do not
  *     sit side by side inside the card,
  *   - anything in the card (or the page) spills past its box or the screen,
  *   - the active card is not centered, or no neighbour card peeks in,
@@ -39,13 +39,17 @@ const label = argv.includes('--label') ? argv[argv.indexOf('--label') + 1] : '';
 const PORT = 4181;
 const BASE = `http://127.0.0.1:${PORT}`;
 
-// Two clubs, so the active card has a neighbour; the second has a long name and a big balance.
+// Two clubs, so the active card has a neighbour; the second has a long name and big counts.
+// Players-now = sum of seatedCount over the club's tables; tables = tableCount.
 const fixtures = {
   '/api/clubs/mine': [
-    { clubId: 'club_a', displayId: '249940', name: 'Shark club', role: 'OWNER', memberCount: 1, tableCount: 1, logoUri: null, chipsCents: 0 },
-    { clubId: 'club_b', displayId: '518302', name: 'Friday Night Long Club Name', role: 'PLAYER', memberCount: 1284, tableCount: 3, logoUri: null, chipsCents: 123456789 },
+    { clubId: 'club_a', displayId: '249940', name: 'Shark club', role: 'OWNER', memberCount: 1, tableCount: 2, logoUri: null },
+    { clubId: 'club_b', displayId: '518302', name: 'Friday Night Long Club Name', role: 'PLAYER', memberCount: 1284, tableCount: 128, logoUri: null },
   ],
+  '/api/clubs/club_a/tables': [{ id: 't1', seatedCount: 3, maxSeats: 9 }, { id: 't2', seatedCount: 4, maxSeats: 6 }],
+  '/api/clubs/club_b/tables': [{ id: 't3', seatedCount: 1234, maxSeats: 9 }],
 };
+const EXPECT = { players: '7', tables: '2' };
 
 function startPreview() {
   const child = spawn('npx', ['vite', 'preview', '--host', '127.0.0.1', '--port', String(PORT), '--strictPort'], {
@@ -107,7 +111,8 @@ async function measure(page) {
       share: rect(q('.club-share')), badge: rect(q('.club-role')), name: rect(q('.club-name')), id: rect(q('.club-id')),
       idText: q('.club-id')?.textContent ?? '',
       meta: !!q('.club-meta'),
-      pills: pills.map((p) => ({ ...rect(p), content: contentWidth(p), text: p.textContent })),
+      pills: pills.map((p) => ({ ...rect(p), content: contentWidth(p), text: p.textContent, kind: p.hasAttribute('data-players') ? 'players' : p.hasAttribute('data-tables') ? 'tables' : '' })),
+      chipIcon: !!(card && card.querySelector('.cgx-chip, [data-chips]')),
       slides, dots, activeDot, plus: rect(plusRing), plusBg: plusStyle?.backgroundColor ?? '', plusBorder: plusStyle?.borderTopWidth ?? '',
       clipped, outside,
       font: card ? getComputedStyle(q('.club-name') || card).fontFamily : '',
@@ -134,9 +139,13 @@ function problems(m) {
   const cardMid = (m.card.left + m.card.right) / 2;
   if (Math.abs(groupMid - cardMid) > 3) out.push(`badge+name is off-center by ${(groupMid - cardMid).toFixed(1)}px`);
   // Two pills side by side, under the ID, sized to content (+ padding), not stretched bars.
-  if (m.pills.length !== 2) out.push(`expected 2 pills (members, chips), found ${m.pills.length}`);
+  if (m.chipIcon) out.push('chip icon / chip balance still on the card (ClubGG: players + tables)');
+  if (m.pills.length !== 2) out.push(`expected 2 pills (players now, tables), found ${m.pills.length}`);
   else {
     const [a, b] = m.pills;
+    if (a.kind !== 'players' || b.kind !== 'tables') out.push('pill order should be players (left), tables (right)');
+    if (a.text.trim() !== EXPECT.players) out.push(`players pill shows "${a.text}", expected ${EXPECT.players} (sum of seated players)`);
+    if (b.text.trim() !== EXPECT.tables) out.push(`tables pill shows "${b.text}", expected ${EXPECT.tables}`);
     if (Math.abs(a.top - b.top) > 1 || a.right > b.left) out.push('pills are not side by side');
     if (a.top < m.id.bottom) out.push('pills overlap the ID line');
     for (const p of m.pills) {

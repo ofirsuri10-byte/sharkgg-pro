@@ -42,8 +42,6 @@ export interface MemberClubSummary {
   level: number;
   /** This level's member cap — pair with memberCount for a capacity badge. */
   maxMembers: number;
-  /** The requesting user's own chip balance in this club, integer cents. */
-  chipsCents: number;
 }
 
 export interface ClubSearchResult {
@@ -247,7 +245,6 @@ export async function getMemberClubs(
     select: {
       role: true,
       joinedAt: true,
-      chipsCents: true,
       club: {
         select: {
           id: true,
@@ -275,7 +272,6 @@ export async function getMemberClubs(
     joinedAt: m.joinedAt.toISOString(),
     level: m.club.level,
     maxMembers: m.club.levelConfig.maxMembers,
-    chipsCents: centsFromDb(m.chipsCents),
   }));
 }
 

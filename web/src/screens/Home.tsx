@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 
-import { api, uploadClubLogo, type MemberClub, type PublicUser } from '../api';
+import { api, uploadClubLogo, type ClubTable, type MemberClub, type PublicUser } from '../api';
 import { ClubLogoView, getClubLogo, logoBlob, setClubLogo } from '../clubLogos';
-import { formatCents, roleBadge, roleLabel } from '../format';
-import { ChipRed } from './clubKit';
+import { roleBadge, roleLabel } from '../format';
 import { CongratsScreen, CreateClubScreen, type CreatedClub } from './CreateClub';
 
 export function Home(props: {
@@ -48,18 +47,17 @@ export function Home(props: {
     return props.clubs.filter((c) => c.name.toLowerCase().includes(q) || c.displayId.includes(q));
   }, [props.clubs, query]);
 
-  // Own chip balance per club. Newer servers send it in /clubs/mine; for an older
-  // server (no chipsCents field) read it from the club's /me, like the lobby does.
-  const [chips, setChips] = useState<Record<string, number>>({});
+  // Players sitting at each club's live tables right now (real seats from the tables list).
+  const [seated, setSeated] = useState<Record<string, number>>({});
   useEffect(() => {
     let live = true;
     for (const c of props.clubs) {
-      if (typeof c.chipsCents === 'number') continue;
-      void api<{ chipsCents?: number }>(`/api/clubs/${c.clubId}/me`, { token: props.token })
-        .then((m) => {
-          if (live && typeof m.chipsCents === 'number') setChips((prev) => ({ ...prev, [c.clubId]: m.chipsCents as number }));
+      void api<ClubTable[]>(`/api/clubs/${c.clubId}/tables`, { token: props.token })
+        .then((rows) => {
+          const n = rows.reduce((sum, t) => sum + (Number(t.seatedCount) || 0), 0);
+          if (live) setSeated((prev) => ({ ...prev, [c.clubId]: n }));
         })
-        .catch(() => { /* pill shows "-" until the balance is known */ });
+        .catch(() => { /* pill shows "-" until the count is known */ });
     }
     return () => { live = false; };
   }, [props.clubs, props.token]);
@@ -189,7 +187,7 @@ export function Home(props: {
           <div className="hub-carousel" ref={carRef} onScroll={onCarouselScroll}>
             {props.clubs.map((c) => (
               <div key={c.clubId} className="hub-slide club-slide-wrap">
-                <ClubCard club={c} chipsCents={c.chipsCents ?? chips[c.clubId]} onOpen={() => props.onOpen(c.clubId)} />
+                <ClubCard club={c} seated={seated[c.clubId]} onOpen={() => props.onOpen(c.clubId)} />
               </div>
             ))}
             <article className="hub-slide create-slide" id="create-slide">
@@ -273,8 +271,8 @@ export function Home(props: {
   );
 }
 
-/** ClubGG home carousel card: square club artwork, role badge + name, ID, members / chips pills. */
-function ClubCard(props: { club: MemberClub; chipsCents: number | undefined; onOpen: () => void }) {
+/** ClubGG home carousel card: square club artwork, role badge + name, ID, players-now / tables pills. */
+function ClubCard(props: { club: MemberClub; seated: number | undefined; onOpen: () => void }) {
   const c = props.club;
   const [broken, setBroken] = useState(false);
   useEffect(() => setBroken(false), [c.logoUri]);
@@ -299,18 +297,22 @@ function ClubCard(props: { club: MemberClub; chipsCents: number | undefined; onO
       </div>
       <div className="club-id">(ID : {c.displayId})</div>
       <div className="club-pills">
-        <span className="club-pill" data-members>
+        <span className="club-pill" data-players title="Players at tables now">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="#8b9096" aria-hidden>
             <circle cx="9" cy="8" r="3.6" />
             <path d="M2.5 19.5c.5-3.6 3.2-5.6 6.5-5.6s6 2 6.5 5.6z" />
             <circle cx="17" cy="9" r="2.8" />
             <path d="M15.6 14.2c3 .2 5.3 1.9 5.9 5.3h-4.4c-.2-2-.7-3.8-1.5-5.3z" />
           </svg>
-          <span className="num">{c.memberCount.toLocaleString('en-US')}</span>
+          <span className="num">{props.seated === undefined ? '-' : props.seated.toLocaleString('en-US')}</span>
         </span>
-        <span className="club-pill" data-chips>
-          <ChipRed size={16} />
-          <span className="num">{props.chipsCents === undefined ? '-' : formatCents(props.chipsCents)}</span>
+        <span className="club-pill" data-tables title="Tables">
+          <svg width="18" height="16" viewBox="0 0 26 20" aria-hidden>
+            <ellipse cx="13" cy="10" rx="12" ry="8.2" fill="#8b9096" />
+            <ellipse cx="13" cy="10" rx="8.6" ry="5.2" fill="#f0f1f3" />
+            <ellipse cx="13" cy="10" rx="6.8" ry="3.7" fill="#b4b9bf" />
+          </svg>
+          <span className="num">{(c.tableCount ?? 0).toLocaleString('en-US')}</span>
         </span>
       </div>
     </button>
