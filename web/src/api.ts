@@ -130,6 +130,17 @@ export interface ClubTable {
   autoStartPlayers: number;
   /** Table name from the Create Table form; "" = none. */
   title: string;
+  /** Sprint 04: Advanced Options / Table Policies. */
+  isPrivate: boolean;
+  hiLo: boolean;
+  evCashout: boolean;
+  recurring: boolean;
+  noTurnNoShow: boolean;
+  buyInAuth: boolean;
+  callTimeMinutes: number | null;
+  noRatholeHours: number | null;
+  /** IP / GPS / DEVICE / CHATTING */
+  restrictions: string[];
   timeBank: boolean;
   isBadBeat: boolean;
   straddle: boolean;
