@@ -125,6 +125,11 @@ export const TABLE_ERROR_HTTP_STATUS = {
    * was applied; the client should just re-read the state.
    */
   STALE_ACTION: 409,
+  /**
+   * Game Restriction "IP" (Sprint 04): another player at this table is
+   * connected from the same IP address.
+   */
+  SAME_IP: 403,
 } as const;
 
 export type TableErrorCode = keyof typeof TABLE_ERROR_HTTP_STATUS;

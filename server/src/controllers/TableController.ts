@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type { Server, Socket } from 'socket.io';
 import { type GameType, TableStatus } from '@prisma/client';
 
+import { clientIpFrom } from '../lib/clientIp';
 import { devToolsAllowed } from '../lib/config';
 import { prisma } from '../lib/prisma';
 import {
@@ -287,6 +288,15 @@ interface LiveTable {
   moneyChain: Promise<void>;
   /** Last occupancy sent to the club lobby (`syncLobby`), to emit only on change. */
   lobbySig: string | null;
+  /** Game Restriction "IP": one player per IP address at this table. */
+  restrictIp: boolean;
+  /** Game Restriction "Chatting": no table chat (emotes still allowed). */
+  restrictChat: boolean;
+  /**
+   * userId -> IP the seat was claimed from (only when `restrictIp`). Entries of
+   * users no longer seated / claiming are ignored, then overwritten.
+   */
+  seatIps: Map<string, string>;
 }
 
 /** Run `fn` after every earlier money operation of this table has settled. */
@@ -429,6 +439,7 @@ async function getOrCreateLiveTable(tableId: string): Promise<LiveTable> {
       autoStartPlayers: true,
       maxPlayers: true,
       actionTime: true,
+      restrictions: true,
       status: true,
       deletedAt: true,
     },
@@ -496,6 +507,9 @@ async function getOrCreateLiveTable(tableId: string): Promise<LiveTable> {
     departedThisHand: new Map(),
     moneyChain: Promise.resolve(),
     lobbySig: null,
+    restrictIp: row.restrictions.includes('IP'),
+    restrictChat: row.restrictions.includes('CHATTING'),
+    seatIps: new Map(),
     table: new PokerTable({
       tableId: row.id,
       // Server-timed showdown/runout beats — see SHOWDOWN_REVEAL_MS & co.
@@ -1148,6 +1162,7 @@ async function claimSeat(
   userId: string,
   seatIndex: number,
   buyInCents: number,
+  clientIp: string | null = null,
 ): Promise<SeatClaimResult> {
   const tableId = live.table.tableId;
   if (live.closing || liveTables.get(tableId) !== live) {
@@ -1178,7 +1193,10 @@ async function claimSeat(
     );
   }
 
+  assertIpAllowed(live, userId, clientIp);
+
   // Reserve — no await between the checks above and this line.
+  if (live.restrictIp && clientIp && !isMockUserId(userId)) live.seatIps.set(userId, clientIp);
   let claims = pendingSeatClaims.get(tableId);
   if (!claims) pendingSeatClaims.set(tableId, (claims = new Map()));
   claims.set(seatIndex, userId);
@@ -1258,6 +1276,7 @@ async function autoSeat(
   live: LiveTable,
   userId: string,
   requestedBuyIn?: number,
+  clientIp: string | null = null,
 ): Promise<SeatClaimResult> {
   if (live.table.getSeatOf(userId) || hasPendingClaim(live.table.tableId, userId)) {
     throw new TableActionError('ALREADY_SEATED', 'you are already seated at this table');
@@ -1290,7 +1309,26 @@ async function autoSeat(
   if (openIndex === -1) {
     throw new TableActionError('TABLE_FULL', 'the table is full');
   }
-  return claimSeat(live, userId, openIndex, target);
+  return claimSeat(live, userId, openIndex, target, clientIp);
+}
+
+/**
+ * Game Restriction "IP" (ClubGG): refuse a seat when another real player who
+ * is seated (or mid-claim) at this table came from the same IP address. An
+ * unknown address can't be compared and is let through. Bots are exempt.
+ */
+function assertIpAllowed(live: LiveTable, userId: string, clientIp: string | null): void {
+  if (!live.restrictIp || !clientIp || isMockUserId(userId)) return;
+  const tableId = live.table.tableId;
+  for (const [otherId, otherIp] of live.seatIps) {
+    if (otherId === userId || otherIp !== clientIp) continue;
+    if (live.table.getSeatOf(otherId) || hasPendingClaim(tableId, otherId)) {
+      throw new TableActionError(
+        'SAME_IP',
+        'another player at this table is on the same IP address (IP restriction)',
+      );
+    }
+  }
 }
 
 /** Cash-out attempts before handing the job to the background retry sweep. */
@@ -2883,6 +2921,7 @@ export async function sitDownViaRest(
   nickname: string,
   seatIndex: number | null,
   buyInCents: number | null,
+  clientIp: string | null = null,
 ): Promise<SeatClaimResult> {
   const live = await admitToTable(tableId, userId, nickname);
   if (live.clubId !== clubId) {
@@ -2892,10 +2931,10 @@ export async function sitDownViaRest(
   let result: SeatClaimResult;
   if (seatIndex === null) {
     assertBuyInInRange(live, buyInCents);
-    result = await autoSeat(live, userId, buyInCents);
+    result = await autoSeat(live, userId, buyInCents, clientIp);
   } else {
     assertBuyInInRange(live, buyInCents);
-    result = await claimSeat(live, userId, seatIndex, buyInCents);
+    result = await claimSeat(live, userId, seatIndex, buyInCents, clientIp);
   }
   announceSeat(getIoOrThrow(), live, userId, result, wasInProgress);
   return result;
@@ -2907,6 +2946,8 @@ export async function sitDownViaRest(
 
 export function registerTableHandlers(io: IO, socket: TableSocket): void {
   const { userId, nickname } = socket.data;
+  /** The client's address (same trust-proxy rule as Express `req.ip`), for the IP restriction. */
+  const clientIp = clientIpFrom(socket.handshake.address, socket.handshake.headers['x-forwarded-for']);
   nicknameByUserId.set(userId, nickname);
 
   const fail = (message: string, tableId?: string, code?: TableErrorCode): void => {
@@ -3057,7 +3098,7 @@ export function registerTableHandlers(io: IO, socket: TableSocket): void {
       }
       let result: SeatClaimResult;
       try {
-        result = await autoSeat(live, userId, requestedBuyIn);
+        result = await autoSeat(live, userId, requestedBuyIn, clientIp);
       } catch (err) {
         // Still in the room as a spectator — show them the table.
         broadcastTable(io, tableId, live, wasInProgress);
@@ -3102,7 +3143,7 @@ export function registerTableHandlers(io: IO, socket: TableSocket): void {
         broadcastTable(io, tableId, live, wasInProgress);
       }
 
-      const result = await claimSeat(live, userId, seatIdx, buyInAmount);
+      const result = await claimSeat(live, userId, seatIdx, buyInAmount, clientIp);
       announceSeat(io, live, userId, result, wasInProgress);
       ack?.({
         ok: true,
@@ -3247,6 +3288,9 @@ export function registerTableHandlers(io: IO, socket: TableSocket): void {
     if (!assertTokenFresh(socket)) return;
     try {
       const tableId = assertAtTable(payload?.tableId);
+      if (liveTables.get(tableId)?.restrictChat) {
+        throw new TableChatError('CHAT_DISABLED', 'chat is turned off at this table');
+      }
       const message = tableChat.post(tableId, userId, nickname, payload?.text);
       io.to(tableId).emit('table:chat', message);
       ack({ ok: true });

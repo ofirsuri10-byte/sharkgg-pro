@@ -419,6 +419,27 @@ model Table {
   /// Table name from the Create Table form ("" = none; the lobby shows the game).
   title                String @default("")
 
+  // ---- ClubGG Sprint 04: PLO Hi-Lo, Advanced Options, Table Policies (Sprint 30) ----
+  /// PLO Hi-Lo split pot. Rejected (must stay false) until the engine splits pots.
+  hiLo            Boolean @default(false)
+  /// EV Cashout. Rejected (must stay false) until the engine supports it.
+  evCashout       Boolean @default(false)
+  /// Private Game: shows a lock on the lobby card. (No invite list yet.)
+  isPrivate       Boolean @default(false)
+  /// Recurring Table (used by Recurring Management, Sprint 06). Rejected until then.
+  recurring       Boolean @default(false)
+  /// CallTime in minutes (30/60/90/120); null = off. Rejected until enforced.
+  callTimeMinutes Int?
+  /// No Rathole window in hours (1/2/4/8); null = off. Rejected until enforced.
+  noRatholeHours  Int?
+  /// No Turn No Show. Rejected (must stay false) until the engine supports it.
+  noTurnNoShow    Boolean @default(false)
+  /// Buy-in Authorization (staff approve buy-ins). Rejected until the approval flow exists.
+  buyInAuth       Boolean @default(false)
+  /// Game Restriction tiles: IP, GPS, DEVICE, CHATTING. IP and CHATTING are
+  /// enforced by the live table; GPS / DEVICE are rejected until supported.
+  restrictions    String[] @default([])
+
   status    TableStatus @default(WAITING)
   createdAt DateTime    @default(now())
   updatedAt DateTime    @updatedAt

@@ -8,6 +8,7 @@ import { Server } from 'socket.io';
 
 import { runningCommit } from './lib/buildInfo';
 import { config } from './lib/config';
+import { trustProxySetting } from './lib/clientIp';
 import { bearerToken } from './lib/authMiddleware';
 import {
   isShuttingDown,
@@ -44,12 +45,9 @@ const app = express();
 // Behind Render's proxy the real client address is in X-Forwarded-For; without
 // this every request looks like it comes from the proxy and the auth rate
 // limiter would lump all users together. `TRUST_PROXY` overrides (hop count).
-const trustProxy = process.env.TRUST_PROXY?.trim();
-if (trustProxy) {
-  app.set('trust proxy', /^\d+$/.test(trustProxy) ? Number(trustProxy) : trustProxy === 'true');
-} else if (config.isProd || process.env.RENDER) {
-  app.set('trust proxy', 1);
-}
+// The socket layer reads the same setting (`clientIpFrom`).
+const trustProxy = trustProxySetting();
+if (trustProxy !== null) app.set('trust proxy', trustProxy);
 app.use(cors({ origin: config.clientOrigin }));
 app.use(express.json());
 

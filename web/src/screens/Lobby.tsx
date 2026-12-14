@@ -289,7 +289,15 @@ export function Lobby(props: {
                 </b>
               </div>
               <div className="tmeta">
-                <div className="title">{titleOf(t)}</div>
+                <div className="title">
+                  {titleOf(t)}
+                  {t.isPrivate && (
+                    <svg className="lock" width="11" height="12" viewBox="0 0 12 14" aria-label="Private game" role="img">
+                      <rect x="1" y="6" width="10" height="7.5" rx="1.5" fill="#c9ccd1" />
+                      <path d="M3.3 6V4.3a2.7 2.7 0 0 1 5.4 0V6" fill="none" stroke="#c9ccd1" strokeWidth="1.6" />
+                    </svg>
+                  )}
+                </div>
                 <div className="blinds num">{formatBlinds(t.smallBlindCents, t.bigBlindCents)}</div>
                 <div className="timer">
                   <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#9a9a9e" strokeWidth="1.8">

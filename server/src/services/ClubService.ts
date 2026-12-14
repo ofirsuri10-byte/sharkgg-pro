@@ -9,7 +9,7 @@ import {
 import { prisma } from '../lib/prisma';
 import { presentCredit } from './creditPolicy';
 import { centsFromDb, centsToChipAmount } from '../poker/money';
-import { maxSeatsForGameType, tableFormView, type TableFormView, tableMoneyView, type TableMoneyView } from './TableService';
+import { maxSeatsForGameType, TABLE_FORM_SELECT, tableFormView, type TableFormView, tableMoneyView, type TableMoneyView } from './TableService';
 import { assertClubExists, assertClubOwnerOrAdmin, getClubRole, type ClubActor } from './clubAuth';
 import { ForbiddenError, NotFoundError, ValidationError } from './errors';
 
@@ -508,10 +508,7 @@ export async function getClubTables(
       feeBps: true,
       feeCapCents: true,
       anteCents: true,
-      gameMode: true,
-      boards: true,
-      autoStartPlayers: true,
-      title: true,
+      ...TABLE_FORM_SELECT,
       maxPlayers: true,
       actionTime: true,
       timeBank: true,
@@ -532,12 +529,16 @@ export async function getClubTables(
     const {
       smallBlindCents, bigBlindCents, buyInMinCents, buyInMaxCents, feeBps, feeCapCents, anteCents,
       gameMode, boards, autoStartPlayers, title,
+      isPrivate, hiLo, evCashout, recurring, noTurnNoShow, buyInAuth, callTimeMinutes, noRatholeHours, restrictions,
       ...t
     } = row;
     return {
       ...t,
       ...tableMoneyView({ smallBlindCents, bigBlindCents, buyInMinCents, buyInMaxCents, feeBps, feeCapCents, anteCents }),
-      ...tableFormView({ gameMode, boards, autoStartPlayers, title }),
+      ...tableFormView({
+        gameMode, boards, autoStartPlayers, title,
+        isPrivate, hiLo, evCashout, recurring, noTurnNoShow, buyInAuth, callTimeMinutes, noRatholeHours, restrictions,
+      }),
       sessionEndsAt: t.sessionEndsAt ? t.sessionEndsAt.toISOString() : null,
       maxSeats: Math.min(t.maxPlayers, maxSeatsForGameType(t.gameType)),
       seatedCount: live?.seatedCount ?? 0,

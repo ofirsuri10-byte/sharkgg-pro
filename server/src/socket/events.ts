@@ -391,6 +391,8 @@ export type TableChatErrorCode =
   | 'MESSAGE_TOO_LONG'
   | 'RATE_LIMITED'
   | 'INVALID_EMOTE'
+  /** Game Restriction "Chatting" (Sprint 04): chat is off at this table. */
+  | 'CHAT_DISABLED'
   | 'BAD_REQUEST';
 
 /** Optional ack for `table:chat` / `table:emote`. Refusals are only sent here. */

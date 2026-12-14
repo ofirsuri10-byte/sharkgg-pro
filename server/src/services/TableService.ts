@@ -133,6 +133,34 @@ export const SUPPORTED_BOARDS = [1] as const;
 /** Longest table title (ClubGG). */
 export const MAX_TITLE_LENGTH = 30;
 
+/**
+ * ClubGG Game Restriction tiles (Sprint 04), in display order. The live table
+ * enforces IP (one player per IP address at a table) and CHATTING (no table
+ * chat); GPS and DEVICE have no data source yet and are rejected.
+ */
+export const TABLE_RESTRICTIONS = ['IP', 'GPS', 'DEVICE', 'CHATTING'] as const;
+export type TableRestriction = (typeof TABLE_RESTRICTIONS)[number];
+export const SUPPORTED_RESTRICTIONS: readonly TableRestriction[] = ['IP', 'CHATTING'];
+/** CallTime choices, in minutes (ClubGG). */
+export const CALL_TIME_MINUTES = [30, 60, 90, 120] as const;
+/** No Rathole window choices, in hours (ClubGG). */
+export const NO_RATHOLE_HOURS = [1, 2, 4, 8] as const;
+
+/**
+ * Sprint 04 options the engine does not play yet. The columns exist and are
+ * returned, but switching one on is refused (never a fake success).
+ * TODO(engine): Hi-Lo split pots, EV cashout, No Turn No Show, the buy-in
+ * approval flow, CallTime, No Rathole and Recurring Management (Sprint 06).
+ */
+const UNSUPPORTED_POLICY_FLAGS = {
+  hiLo: 'Hi-Lo',
+  evCashout: 'EV Cashout',
+  recurring: 'Recurring Table',
+  noTurnNoShow: 'No Turn No Show',
+  buyInAuth: 'Buy-in Authorization',
+} as const;
+type PolicyFlag = keyof typeof UNSUPPORTED_POLICY_FLAGS;
+
 /** Boolean advanced-config flags, all defaulting to `false`. */
 const TABLE_FLAGS = [
   'timeBank',
@@ -199,6 +227,19 @@ export interface CreateTableInput extends AdvancedTableConfig {
   variant?: unknown;
   pinned?: unknown;
   minVpip?: unknown;
+  // ---- Sprint 04 (ClubGG Advanced Options / Table Policies) ----
+  isPrivate?: unknown;
+  hiLo?: unknown;
+  evCashout?: unknown;
+  recurring?: unknown;
+  noTurnNoShow?: unknown;
+  buyInAuth?: unknown;
+  /** 30 / 60 / 90 / 120, or null = off. */
+  callTimeMinutes?: unknown;
+  /** 1 / 2 / 4 / 8, or null = off. */
+  noRatholeHours?: unknown;
+  /** Subset of IP, GPS, DEVICE, CHATTING. */
+  restrictions?: unknown;
 }
 
 /**
@@ -310,6 +351,15 @@ export async function createTable(
         boards: config.boards,
         autoStartPlayers: config.autoStartPlayers,
         title: config.title,
+        isPrivate: config.isPrivate,
+        hiLo: config.hiLo,
+        evCashout: config.evCashout,
+        recurring: config.recurring,
+        noTurnNoShow: config.noTurnNoShow,
+        buyInAuth: config.buyInAuth,
+        callTimeMinutes: config.callTimeMinutes,
+        noRatholeHours: config.noRatholeHours,
+        restrictions: config.restrictions,
         timeBank: config.timeBank,
         isBadBeat: config.isBadBeat,
         straddle: config.straddle,
@@ -448,6 +498,15 @@ interface ValidTableConfig {
   bombPot: boolean;
   runItMultiTime: boolean;
   insurance: boolean;
+  isPrivate: boolean;
+  hiLo: boolean;
+  evCashout: boolean;
+  recurring: boolean;
+  noTurnNoShow: boolean;
+  buyInAuth: boolean;
+  callTimeMinutes: number | null;
+  noRatholeHours: number | null;
+  restrictions: TableRestriction[];
 }
 
 /**
@@ -545,7 +604,62 @@ export function assertValidTableConfig(
     autoStartPlayers,
     title,
     ...flags,
+    ...parseTablePolicies(input),
   };
+}
+
+/** Sprint 04 Advanced Options / Table Policies, validated. */
+export function parseTablePolicies(input: CreateTableInput): {
+  isPrivate: boolean;
+  callTimeMinutes: number | null;
+  noRatholeHours: number | null;
+  restrictions: TableRestriction[];
+} & Record<PolicyFlag, boolean> {
+  const flags = {} as Record<PolicyFlag, boolean>;
+  for (const [flag, label] of Object.entries(UNSUPPORTED_POLICY_FLAGS) as [PolicyFlag, string][]) {
+    flags[flag] = parseOptionalBoolean(input[flag], flag);
+    if (flags[flag]) throw new ValidationError(`${label} is not supported yet`);
+  }
+  const callTimeMinutes = parseOptionalChoice(input.callTimeMinutes, 'callTimeMinutes', CALL_TIME_MINUTES);
+  if (callTimeMinutes !== null) throw new ValidationError('CallTime is not supported yet');
+  const noRatholeHours = parseOptionalChoice(input.noRatholeHours, 'noRatholeHours', NO_RATHOLE_HOURS);
+  if (noRatholeHours !== null) throw new ValidationError('No Rathole is not supported yet');
+  return {
+    ...flags,
+    isPrivate: parseOptionalBoolean(input.isPrivate, 'isPrivate'),
+    callTimeMinutes,
+    noRatholeHours,
+    restrictions: parseRestrictions(input.restrictions),
+  };
+}
+
+/** Optional value from a fixed list; `undefined` / `null` / `''` = off (null). */
+function parseOptionalChoice(value: unknown, field: string, choices: readonly number[]): number | null {
+  if (value === undefined || value === null || value === '') return null;
+  const n = typeof value === 'number' ? value : typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : NaN;
+  if (!choices.includes(n)) throw new ValidationError(`${field} must be one of ${choices.join(', ')}`);
+  return n;
+}
+
+/** Game Restriction tiles: a list of IP / GPS / DEVICE / CHATTING, stored once each in display order. */
+export function parseRestrictions(value: unknown): TableRestriction[] {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value) || value.length > TABLE_RESTRICTIONS.length * 2) {
+    throw new ValidationError('restrictions must be a list of IP, GPS, DEVICE, CHATTING');
+  }
+  const picked = new Set<TableRestriction>();
+  for (const v of value) {
+    if (typeof v !== 'string' || !(TABLE_RESTRICTIONS as readonly string[]).includes(v)) {
+      throw new ValidationError('restrictions must be a list of IP, GPS, DEVICE, CHATTING');
+    }
+    picked.add(v as TableRestriction);
+  }
+  for (const r of picked) {
+    if (!SUPPORTED_RESTRICTIONS.includes(r)) {
+      throw new ValidationError(`the ${r === 'GPS' ? 'GPS' : 'Device'} restriction is not supported yet`);
+    }
+  }
+  return TABLE_RESTRICTIONS.filter((r) => picked.has(r));
 }
 
 const CENTS_FIELDS = ['smallBlindCents', 'bigBlindCents', 'buyInMinCents', 'buyInMaxCents', 'feeBps', 'feeCapCents', 'anteCents'] as const;
@@ -796,6 +910,16 @@ export interface TableFormView {
   boards: number;
   autoStartPlayers: number;
   title: string;
+  // Sprint 04
+  isPrivate: boolean;
+  hiLo: boolean;
+  evCashout: boolean;
+  recurring: boolean;
+  noTurnNoShow: boolean;
+  buyInAuth: boolean;
+  callTimeMinutes: number | null;
+  noRatholeHours: number | null;
+  restrictions: string[];
 }
 
 type TableFormRow = Pick<Table, keyof TableFormView>;
@@ -806,5 +930,31 @@ export function tableFormView(row: TableFormRow): TableFormView {
     boards: row.boards,
     autoStartPlayers: row.autoStartPlayers,
     title: row.title,
+    isPrivate: row.isPrivate,
+    hiLo: row.hiLo,
+    evCashout: row.evCashout,
+    recurring: row.recurring,
+    noTurnNoShow: row.noTurnNoShow,
+    buyInAuth: row.buyInAuth,
+    callTimeMinutes: row.callTimeMinutes,
+    noRatholeHours: row.noRatholeHours,
+    restrictions: row.restrictions,
   };
 }
+
+/** Prisma `select` for every `TableFormView` column. */
+export const TABLE_FORM_SELECT = {
+  gameMode: true,
+  boards: true,
+  autoStartPlayers: true,
+  title: true,
+  isPrivate: true,
+  hiLo: true,
+  evCashout: true,
+  recurring: true,
+  noTurnNoShow: true,
+  buyInAuth: true,
+  callTimeMinutes: true,
+  noRatholeHours: true,
+  restrictions: true,
+} as const;

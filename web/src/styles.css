@@ -1755,7 +1755,7 @@ img, svg { -webkit-user-drag: none; }
 .ctf-game.nlh { color: #1ed47a; }
 .ctf-game.plo { color: #4aa3ff; }
 .ctf-game.short { color: #ff7a3d; }
-.shell.page.cgx > .page-pad.cgx-body.ctf-body { padding: 16px; gap: 16px; padding-bottom: 20px; }
+.shell.page.cgx > .page-pad.cgx-body.ctf-body { padding: 16px; gap: 16px; padding-bottom: 24px; }
 .ctf-body .err { margin: 0; }
 
 .ctf-plain { display: flex; flex-direction: column; gap: 10px; }
@@ -1835,8 +1835,40 @@ img, svg { -webkit-user-drag: none; }
 }
 
 .ctf-toggle-row { display: flex; align-items: center; justify-content: space-between; }
-.ctf-toggle { position: relative; width: 46px; height: 26px; border-radius: 13px; background: #3a3b3f; flex: none; }
-.ctf-toggle::after { content: ""; position: absolute; left: 3px; top: 3px; width: 20px; height: 20px; border-radius: 50%; background: #9a9a9a; }
+.ctf-toggle {
+  position: relative; width: 46px; height: 26px; border-radius: 13px; background: #3a3b3f; flex: none;
+  border: 0; padding: 0; transition: background-color .2s ease;
+}
+.ctf-toggle::after {
+  content: ""; position: absolute; left: 3px; top: 3px; width: 20px; height: 20px; border-radius: 50%; background: #9a9a9a;
+  transition: transform .2s ease, background-color .2s ease;
+}
+.ctf-toggle.on { background: #00b85c; }
+.ctf-toggle.on::after { transform: translateX(20px); background: #fff; }
+.ctf-toggle.soon { opacity: .45; }
+
+/* PLO Hi-Lo row (no card) */
+.ctf-hilo { display: flex; align-items: center; justify-content: space-between; min-height: 32px; }
+
+/* Sprint 04: toggle cards inside Advanced Options / Table Policies */
+.ctf-tcard {
+  background: #1e1f22; border-radius: 12px; border: 1px solid rgba(255, 255, 255, .05); padding: 0 16px;
+  display: flex; flex-direction: column;
+}
+.ctf-tcard-row { height: 60px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.ctf-tlabel { display: flex; align-items: center; gap: 8px; color: #fff; font-size: 15px; font-weight: 400; min-width: 0; }
+.ctf-tcard-sub { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 0 14px; }
+.ctf-tcard-sub .ctf-sub { margin: 0; }
+.ctf-tcard-sub .ctf-stepper { flex: none; }
+.ctf-collapsible { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .25s ease; }
+.ctf-collapsible.open { grid-template-rows: 1fr; }
+.ctf-collapsible-in { min-height: 0; overflow: hidden; visibility: hidden; transition: visibility 0s linear .25s; }
+.ctf-collapsible.open .ctf-collapsible-in { visibility: visible; transition-delay: 0s; }
+.ctf-panel { display: flex; flex-direction: column; gap: 12px; padding: 4px 16px 16px; }
+.ctf-infotext { margin: 0 0 16px; color: #c9ccd1; font-size: 15px; line-height: 1.45; }
+@media (prefers-reduced-motion: reduce) {
+  .ctf-collapsible, .ctf-collapsible-in, .ctf-toggle, .ctf-toggle::after { transition: none; }
+}
 
 .ctf-sections { margin: 4px -16px 0; display: flex; flex-direction: column; }
 .ctf-divider { height: 6px; background: #232428; }
@@ -1864,3 +1896,6 @@ img, svg { -webkit-user-drag: none; }
 .ctf-modes { margin: 0 0 12px; color: #c9ccd1; font-size: 14px; }
 .ctf-modes dt { color: #fff; font-weight: 700; margin-top: 10px; }
 .ctf-modes dd { margin: 2px 0 0; color: #8e9299; }
+
+/* Lobby: Private Game lock next to the table title (Sprint 04) */
+.tmeta .title .lock { display: inline-block; vertical-align: -1px; margin-left: 5px; }

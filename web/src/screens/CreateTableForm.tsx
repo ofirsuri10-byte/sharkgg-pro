@@ -15,6 +15,12 @@ import { CgxHead, CgxSheet, CgxShell, CgxTabs } from './clubKit';
  * Controls the engine doesn't play yet (Squid Game, Cucurucho, All-In or Fold,
  * Bomb Pot, Double board, Game Length, Auto Extension, Time Bank) are drawn
  * exactly like ClubGG but disabled with a "Soon" label, and never sent.
+ *
+ * Sprint 04 adds the PLO Game Variant (4/5/6 Cards) + Hi-Lo, and the
+ * collapsible Advanced Options and Table Policies. Only what the server really
+ * does is switchable: Pin to the Top, Private Game, Mandatory VPIP and the IP /
+ * Chatting restrictions. The rest is shown "Soon" and sent as off (the server
+ * refuses them switched on).
  */
 
 export type FormGame = 'NLH' | 'PLO';
@@ -42,7 +48,37 @@ const FEE_BPS = Array.from({ length: 21 }, (_, i) => i * 50);
 /** Ante / cap options in HALF big blinds (1 = 0.5 BB). 0 = None / No Cap. */
 const ANTE_HALF_BB = [0, 1, 2, 4, 6, 8, 10];
 const CAP_HALF_BB = [0, 1, 2, 4, 6, 8, 10];
-const SEAT_OPTIONS = [6, 9];
+type PloCards = 4 | 5 | 6;
+const PLO_CARDS: PloCards[] = [4, 5, 6];
+/**
+ * Seat counts the server allows per game (`allowedMaxPlayersFor`): one deck
+ * can't deal PLO 5 Cards to 9 players, and PLO 6 Cards is 5-max.
+ */
+const SEATS_BY_GAME: Record<'NLH' | 'PLO4' | 'PLO5' | 'PLO6', number[]> = {
+  NLH: [6, 9],
+  PLO4: [6, 9],
+  PLO5: [6],
+  PLO6: [5],
+};
+/** Mandatory VPIP choices, percent. */
+const VPIP_OPTIONS = [10, 15, 20, 25, 30, 35, 40, 45, 50];
+type Restriction = 'IP' | 'GPS' | 'DEVICE' | 'CHATTING';
+const RESTRICTION_TILES: { key: Restriction; label: string; soon?: boolean }[] = [
+  { key: 'IP', label: 'IP' },
+  { key: 'GPS', label: 'GPS', soon: true },
+  { key: 'DEVICE', label: 'Device', soon: true },
+  { key: 'CHATTING', label: 'Chatting' },
+];
+/** Explanations behind the blue info icons. */
+const INFO: Record<string, { title: string; text: string }> = {
+  bbj: { title: 'Bad Beat Jackpot', text: 'A strong hand that loses at showdown wins a share of the club jackpot. Coming soon.' },
+  straddle: { title: 'Straddle', text: 'The player left of the big blind may post a blind raise of 2 BB before the cards are dealt. Coming soon.' },
+  ev: { title: 'EV Cashout', text: 'When all-in, players can cash out their equity instead of running the board. Coming soon.' },
+  recurring: { title: 'Recurring Table', text: 'The table is opened again automatically on a schedule. Coming soon.' },
+  calltime: { title: 'CallTime', text: 'After the chosen time at the table, a player must leave and cash out. Coming soon.' },
+  rathole: { title: 'No Rathole', text: 'A player who leaves with chips must bring back at least the same amount if they return within the chosen hours. Coming soon.' },
+  ntns: { title: 'No Turn No Show', text: 'If a hand ends before the turn, the winner cannot show their cards. Coming soon.' },
+};
 const ACTION_TIMES = [13, 15, 18, 20, 25];
 const GAME_LENGTH_HOURS = ['0.5', '1', '1.5', '2', '3', '4', '5', '6', '8', '10', '12', '18', '24'];
 
@@ -83,6 +119,12 @@ export function CreateTableForm(props: {
   const [feeBps, setFeeBps] = useState(300);
   const [capHalf, setCapHalf] = useState(0);
   const [seats, setSeats] = useState(6);
+  const [ploCards, setPloCards] = useState<PloCards>(4);
+  const [pinned, setPinned] = useState(false);
+  const [isPrivate, setIsPrivate] = useState(false);
+  const [vpip, setVpip] = useState<number | null>(null);
+  const [restrictions, setRestrictions] = useState<Restriction[]>([]);
+  const [info, setInfo] = useState<string | null>(null);
   const [autoStart, setAutoStart] = useState(2);
   const [actionTime, setActionTime] = useState(15);
   const [sheet, setSheet] = useState<null | 'fee' | 'cap' | 'modes'>(null);
@@ -101,6 +143,8 @@ export function CreateTableForm(props: {
   const capCents = halfBbCents(bbCents, capHalf) ?? 0;
   const buyInMinCents = BUY_IN_BB[buyLo]! * bbCents;
   const buyInMaxCents = BUY_IN_BB[buyHi]! * bbCents;
+  const gameType = props.game === 'PLO' ? (`PLO${ploCards}` as const) : 'NLH';
+  const seatOptions = SEATS_BY_GAME[gameType];
 
   // A blind change can make a 0.5 BB ante/cap a fraction of a cent: step it
   // down to the nearest whole-cent option instead of rounding money.
@@ -111,6 +155,12 @@ export function CreateTableForm(props: {
   useEffect(() => {
     if (autoStart > seats) setAutoStart(seats);
   }, [seats, autoStart]);
+  /** Pick 4 / 5 / 6 Cards and clamp Table Size to that game's seat rule in the same update. */
+  function pickPloCards(n: PloCards) {
+    const options = SEATS_BY_GAME[`PLO${n}`];
+    setPloCards(n);
+    if (!options.includes(seats)) setSeats(options.filter((x) => x <= seats).pop() ?? options[0]!);
+  }
 
   function flash(text: string) {
     setToast(text);
@@ -126,7 +176,7 @@ export function CreateTableForm(props: {
       await api<ClubTable>('/api/clubs/' + props.clubId + '/tables', {
         token: props.token,
         body: {
-          gameType: props.game === 'PLO' ? 'PLO4' : 'NLH',
+          gameType,
           title: title.trim(),
           smallBlindCents: sbCents,
           bigBlindCents: bbCents,
@@ -140,6 +190,23 @@ export function CreateTableForm(props: {
           actionTime,
           gameMode: 'REGULAR',
           boards: 1,
+          // Advanced Options
+          pinned,
+          isPrivate,
+          isBadBeat: false,
+          straddle: false,
+          runItMultiTime: false,
+          insurance: false,
+          evCashout: false,
+          recurring: false,
+          hiLo: false,
+          // Table Policies
+          minVpip: vpip,
+          callTimeMinutes: null,
+          noRatholeHours: null,
+          noTurnNoShow: false,
+          buyInAuth: false,
+          restrictions,
         },
       });
       props.onCreated();
@@ -178,6 +245,26 @@ export function CreateTableForm(props: {
               onChange={(e) => setTitle(e.target.value)}
             />
           </section>
+
+          {props.game === 'PLO' && (
+            <>
+              {/* PLO: Game Variant */}
+              <section className="ctf-plain">
+                <div className="ctf-label">Game Variant</div>
+                <div className="ctf-grid3">
+                  {PLO_CARDS.map((n) => (
+                    <Tile key={n} on={ploCards === n} onClick={() => pickPloCards(n)}>{n} Cards</Tile>
+                  ))}
+                </div>
+              </section>
+
+              {/* PLO: Hi-Lo (engine split pots pending) */}
+              <section className="ctf-hilo">
+                <span className="ctf-label">Hi-Lo<Soon /></span>
+                <Toggle label="Hi-Lo" on={false} soon onSoon={() => flash('Hi-Lo coming soon')} />
+              </section>
+            </>
+          )}
 
           {/* 2. Game Mode */}
           <section className="ctf-plain">
@@ -264,10 +351,10 @@ export function CreateTableForm(props: {
             <Stepper
               label="Table Size"
               value={`${seats} Max Tables`}
-              canDown={SEAT_OPTIONS.indexOf(seats) > 0}
-              canUp={SEAT_OPTIONS.indexOf(seats) < SEAT_OPTIONS.length - 1}
-              onDown={() => setSeats(SEAT_OPTIONS[SEAT_OPTIONS.indexOf(seats) - 1]!)}
-              onUp={() => setSeats(SEAT_OPTIONS[SEAT_OPTIONS.indexOf(seats) + 1]!)}
+              canDown={seatOptions.indexOf(seats) > 0}
+              canUp={seatOptions.indexOf(seats) < seatOptions.length - 1}
+              onDown={() => setSeats(seatOptions[seatOptions.indexOf(seats) - 1]!)}
+              onUp={() => setSeats(seatOptions[seatOptions.indexOf(seats) + 1]!)}
             />
           </Card>
 
@@ -314,16 +401,65 @@ export function CreateTableForm(props: {
             </div>
           </Card>
 
-          {/* 14. Collapsible sections (Sprint 04) */}
+          {/* 14. Advanced Options + Table Policies (collapsible) */}
           <div className="ctf-sections">
             <div className="ctf-divider" />
             <button className="ctf-collapse" aria-expanded={open.adv} onClick={() => setOpen({ ...open, adv: !open.adv })}>
               <Caret open={open.adv} /> Advanced Options
             </button>
+            <Collapsible open={open.adv}>
+              <ToggleCard label="Bad Beat Jackpot" info={() => setInfo('bbj')} soon onSoon={flash} />
+              <ToggleCard label="Straddle" info={() => setInfo('straddle')} soon onSoon={flash} />
+              <ToggleCard label="Run it Multi Time" soon onSoon={flash} />
+              <ToggleCard label="All-in Insurance" soon onSoon={flash} />
+              <ToggleCard label="EV Cashout" info={() => setInfo('ev')} soon onSoon={flash} />
+              <ToggleCard label="Pin to the Top" on={pinned} onChange={setPinned} />
+              <ToggleCard label="Private Game" on={isPrivate} onChange={setIsPrivate} />
+              <ToggleCard label="Recurring Table" info={() => setInfo('recurring')} soon onSoon={flash} />
+            </Collapsible>
+
             <div className="ctf-divider" />
             <button className="ctf-collapse" aria-expanded={open.pol} onClick={() => setOpen({ ...open, pol: !open.pol })}>
               <Caret open={open.pol} /> Table Policies
             </button>
+            <Collapsible open={open.pol}>
+              <ToggleCard label="Mandatory VPIP" on={vpip !== null} onChange={(v) => setVpip(v ? 20 : null)}>
+                {vpip !== null && (
+                  <div className="ctf-tcard-sub">
+                    <span className="ctf-sub">Minimum VPIP</span>
+                    <Stepper
+                      label="Mandatory VPIP"
+                      value={`${vpip}%`}
+                      canDown={vpip > VPIP_OPTIONS[0]!}
+                      canUp={vpip < VPIP_OPTIONS[VPIP_OPTIONS.length - 1]!}
+                      onDown={() => setVpip(VPIP_OPTIONS[VPIP_OPTIONS.indexOf(vpip) - 1]!)}
+                      onUp={() => setVpip(VPIP_OPTIONS[VPIP_OPTIONS.indexOf(vpip) + 1]!)}
+                    />
+                  </div>
+                )}
+              </ToggleCard>
+              <ToggleCard label="CallTime" info={() => setInfo('calltime')} soon onSoon={flash} />
+              <ToggleCard label="No Rathole" info={() => setInfo('rathole')} soon onSoon={flash} />
+              <ToggleCard label="No Turn No Show" info={() => setInfo('ntns')} soon onSoon={flash} />
+              <ToggleCard label="Buy-in Authorization" soon onSoon={flash} />
+              <section className="ctf-card">
+                <div className="ctf-title">Game Restriction</div>
+                <div className="ctf-row4">
+                  {RESTRICTION_TILES.map((r) => (
+                    <Tile
+                      key={r.key}
+                      soon={r.soon}
+                      on={restrictions.includes(r.key)}
+                      onClick={() =>
+                        setRestrictions((cur) => (cur.includes(r.key) ? cur.filter((k) => k !== r.key) : [...cur, r.key]))
+                      }
+                    >
+                      {r.label}
+                    </Tile>
+                  ))}
+                </div>
+              </section>
+            </Collapsible>
           </div>
         </div>
       )}
@@ -352,6 +488,11 @@ export function CreateTableForm(props: {
           onPick={(h) => { setCapHalf(h); setSheet(null); }}
           onClose={() => setSheet(null)}
         />
+      )}
+      {info && INFO[info] && (
+        <CgxSheet title={INFO[info]!.title} onClose={() => setInfo(null)}>
+          <p className="ctf-infotext">{INFO[info]!.text}</p>
+        </CgxSheet>
       )}
       {sheet === 'modes' && (
         <CgxSheet title="Game Mode" onClose={() => setSheet(null)}>
@@ -390,6 +531,61 @@ function Tile(props: { children: ReactNode; on?: boolean; soon?: boolean; green?
       {props.children}
       {props.soon && <Soon />}
     </button>
+  );
+}
+
+function Toggle(props: { label: string; on: boolean; onChange?: (v: boolean) => void; soon?: boolean; onSoon?: () => void }) {
+  return (
+    <button
+      className={'ctf-toggle' + (props.on ? ' on' : '') + (props.soon ? ' soon' : '')}
+      role="switch"
+      aria-checked={props.on}
+      aria-disabled={props.soon || undefined}
+      aria-label={props.label}
+      onClick={() => (props.soon ? props.onSoon?.() : props.onChange?.(!props.on))}
+    />
+  );
+}
+
+/** ClubGG toggle card: label (+ blue info icon) on the left, switch on the right. */
+function ToggleCard(props: {
+  label: string;
+  on?: boolean;
+  onChange?: (v: boolean) => void;
+  info?: () => void;
+  soon?: boolean;
+  onSoon?: (text: string) => void;
+  children?: ReactNode;
+}) {
+  return (
+    <section className={'ctf-tcard' + (props.soon ? ' is-soon' : '')}>
+      <div className="ctf-tcard-row">
+        <span className="ctf-tlabel">
+          {props.label}
+          {props.info && <button className="ctf-info" aria-label={`About ${props.label}`} onClick={props.info}>i</button>}
+          {props.soon && <Soon />}
+        </span>
+        <Toggle
+          label={props.label}
+          on={props.on ?? false}
+          onChange={props.onChange}
+          soon={props.soon}
+          onSoon={() => props.onSoon?.(`${props.label} coming soon`)}
+        />
+      </div>
+      {props.children}
+    </section>
+  );
+}
+
+/** Height-animated section (grid 0fr → 1fr), content stays mounted for a smooth close. */
+function Collapsible(props: { open: boolean; children: ReactNode }) {
+  return (
+    <div className={'ctf-collapsible' + (props.open ? ' open' : '')} aria-hidden={!props.open}>
+      <div className="ctf-collapsible-in">
+        <div className="ctf-panel">{props.children}</div>
+      </div>
+    </div>
   );
 }
 
